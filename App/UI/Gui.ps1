@@ -241,7 +241,7 @@ function Show-Gui {
         $cb.ToolTip = $item.Rec
         [Windows.Automation.AutomationProperties]::SetName($cb, $item.Q)
         $cb.Tag = "$($item.Q) $($item.Desc) $key"
-        $cb.IsChecked = $done -or ($item.D -eq 1)
+        $cb.IsChecked = $done
         $cb.Uid = $key
         if ($done) { $applied[$key] = $true; $pills[$key] = $pill }
         $boxes[$key] = $cb
@@ -490,8 +490,11 @@ function Show-Gui {
     $ui.BtnApply.Add_Click({
         $sel = @($boxes.Keys | Where-Object { $boxes[$_].IsChecked -and -not $applied[$_] })
         $back = @($applied.Keys | Where-Object { -not $boxes[$_].IsChecked })
+		if (-not $sel.Count -and -not $back.Count) {
+        [Windows.MessageBox]::Show('Нічого не вибрано для застосування або відкату.', 'WinGeHi', 'OK', 'Information') | Out-Null
+        return
+		 }
         $msg = "Застосувати вибрані пункти: $($sel.Count). Відкотити: $($back.Count)."
-        if ($sel.Count -or -not $back.Count) { $msg += "`n`nТакож завжди застосовуються:`n$((Tr 'baseList').Trim())" }
         if ($ui.Warn.Text) { $msg += "`n`n$($ui.Warn.Text) (видалення програм/OneDrive або очищення файлів і кешу)." }
         if ([Windows.MessageBox]::Show($msg, 'WinGeHi', 'YesNo', 'Question') -eq 'Yes') {
             $script:GuiSel = $sel; $script:GuiRevert = $back; $script:GuiAction = 'apply'; $win.Close()
