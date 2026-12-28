@@ -1,0 +1,196 @@
+﻿function Ask-YN([string]$Text) {
+    $a = Read-Host "$Text [Y/N]"
+    return ($a -match '^[YyТт]')
+}
+
+function Info([string]$m, [string]$c = 'Gray') {
+    if ($script:Ctl) {
+        $kind = switch -Regex ($c) { 'Green' { 'success'; break } 'Red' { 'error'; break } 'Cyan' { 'step'; break } 'DarkYellow' { 'warning'; break } default { 'info' } }
+        [Console]::Out.WriteLine("##L|$kind|$m"); [Console]::Out.Flush()
+    } else { Write-Host $m -ForegroundColor $c }
+}
+
+$cv = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction SilentlyContinue
+$script:WinBuild = [int]$cv.CurrentBuildNumber
+$script:WinLabel = "$($cv.DisplayVersion) (build $($cv.CurrentBuildNumber).$($cv.UBR))"
+
+# ---------------------------------------------------------------------
+#  Допоміжні функції
+# ---------------------------------------------------------------------
+function Log([string]$Msg, [string]$Color = 'Gray') {
+    if ($script:Ctl) {
+        $kind = switch -Regex ($Color) {
+            'Green' { 'success'; break }
+            'Red' { 'error'; break }
+           
+            'Cyan' { 'step'; break }
+            'DarkYellow' { 'warning'; break }
+            default { 'info' }
+        }
+        [Console]::Out.WriteLine("##L|$kind|$Msg")
+        [Console]::Out.Flush()
+    } else { Write-Host $Msg -ForegroundColor $Color }
+    if ($script:LogPath) {
+        Add-Content -Path $script:LogPath -Value ("[{0}] {1}" -f (Get-Date -Format 'HH:mm:ss'), $Msg) -Encoding UTF8
+    }
+}
+
+function Add-Undo([string]$Type, [string]$Target, [string]$Name = '', [string]$Kind = '', [string]$Old = '') {
+    [pscustomobject]@{ Type = $Type; Target = $Target; Name = $Name; Kind = $Kind; Old = $Old; Item = $script:CurrentItem } |
+        Export-Csv -Path $script:UndoPath -Append -NoTypeInformation -Encoding UTF8
+}
+
+function Get-RegValue([string]$Path, [string]$Name) {
+    try { return (Get-ItemProperty -LiteralPath $Path -Name $Name -ErrorAction Stop).$Name } catch { return $null }
+}
+
+function Set-Reg {
+    param([string]$Path, [string]$Name, $Value, [string]$Kind = 'DWord', [switch]$NoUndo)
+    try {
+        $old = '<absent>'
+        $exists = Test-Path -LiteralPath $Path
+        if ($exists) {
+            $cur = Get-ItemProperty -LiteralPath $Path -Name $Name -ErrorAction SilentlyContinue
+            if ($null -ne $cur -and $null -ne $cur.$Name) {
+                $curVal = $cur.$Name
+                $same = switch ($Kind) {
+                    'DWord'  { ($curVal -as [int64]) -eq ([int64]$Value) }
+                    'Binary' { (@($curVal) -join ',') -eq (@($Value) -join ',') }
+                    default  { [string]$curVal -eq [string]$Value }
+                }
+                if ($same) { $script:Skipped++; return }
+                $old = if ($Kind -eq 'Binary') { @($curVal) -join ',' } else { [string]$curVal }
+            }
+        }
+        if ($script:Scan) { $script:Pending++; return }
+        if (-not $exists) { New-Item -Path $Path -Force | Out-Null }
+        if (-not $NoUndo) { Add-Undo 'reg' $Path $Name $Kind $old }
+        Log "reg: $Path\$Name = $Value"
+        Set-ItemProperty -LiteralPath $Path -Name $Name -Value $Value -Type $Kind -ErrorAction Stop
+    } catch {
+        Log (Tr 'warnReg' $Path $Name ($_.Exception.Message)) 'DarkYellow'
+    }
+}
+
+function Disable-Svc([string]$Name) {
+    try {
+        $s = Get-Service -Name $Name -ErrorAction SilentlyContinue
+        if (-not $s -or $s.StartType -eq 'Disabled') { $script:Skipped++; return }
+        if ($script:Scan) { $script:Pending++; return }
+        $kind = [string]$s.StartType
+        if ($kind -eq 'Automatic') {
+            $d = (Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Services\$Name" -ErrorAction SilentlyContinue).DelayedAutostart
+            if ($d -eq 1) { $kind = 'AutomaticDelayed' }
+        }
+        Add-Undo 'service' $Name '' '' $kind
+        Stop-Service -Name $Name -Force -ErrorAction SilentlyContinue
+        Set-Service -Name $Name -StartupType Disabled -ErrorAction Stop
+        Log (Tr 'svcOff' $Name)
+    } catch {
+        Log (Tr 'warnSvc' $Name ($_.Exception.Message)) 'DarkYellow'
+    }
+}
+
+function Disable-Task([string]$Path, [string]$Name) {
+    try {
+        $t = Get-ScheduledTask -TaskPath $Path -TaskName $Name -ErrorAction SilentlyContinue
+        if (-not $t -or $t.State -eq 'Disabled') { $script:Skipped++; return }
+        if ($script:Scan) { $script:Pending++; return }
+        Add-Undo 'task' $Path $Name
+        Log "task: вимкнути $Path$Name"
+        Disable-ScheduledTask -InputObject $t -ErrorAction Stop | Out-Null
+    } catch {
+        Log (Tr 'warnStep' ($_.Exception.Message)) 'DarkYellow'
+    }
+}
+
+function Act([bool]$Needed, [scriptblock]$Do) {
+    if (-not $Needed) { $script:Skipped++; return }
+    if ($script:Scan) { $script:Pending++; return }
+    & $Do
+}
+
+function Begin-Group { $script:Skipped = 0 }
+function End-Group { if ($script:Skipped -gt 0) { Log (Tr 'skipInfo' $script:Skipped) 'DarkGray' } }
+
+# CIM набагато швидший за Get-WindowsOptionalFeature (DISM)
+function Get-FeatureState([string]$Name) {
+    $f = Get-CimInstance Win32_OptionalFeature -Filter "Name='$Name'" -ErrorAction SilentlyContinue
+    if ($f.InstallState -eq 1) { return 'Enabled' }
+    if ($f.InstallState -eq 2) { return 'Disabled' }
+    return 'NotPresent'
+}
+
+function Get-RecallState { Get-FeatureState 'Recall' }
+
+function Get-OneDriveSetup {
+    foreach ($p in "$env:SystemRoot\System32\OneDriveSetup.exe", "$env:SystemRoot\SysWOW64\OneDriveSetup.exe") {
+        if (Test-Path -LiteralPath $p) { return $p }
+    }
+    return $null
+}
+
+function Test-OneDriveInstalled {
+    foreach ($p in "$env:LOCALAPPDATA\Microsoft\OneDrive\OneDrive.exe",
+                   "$env:ProgramFiles\Microsoft OneDrive\OneDrive.exe",
+                   "${env:ProgramFiles(x86)}\Microsoft OneDrive\OneDrive.exe") {
+        if (Test-Path -LiteralPath $p) { return $true }
+    }
+    return $false
+}
+
+function Set-AdsOff {
+    $cdm = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'
+    foreach ($n in 'SubscribedContent-338387Enabled', 'SubscribedContent-338388Enabled', 'SubscribedContent-338389Enabled',
+                   'SubscribedContent-353694Enabled', 'SubscribedContent-353696Enabled', 'SubscribedContent-310093Enabled',
+                   'SystemPaneSuggestionsEnabled', 'SoftLandingEnabled', 'RotatingLockScreenOverlayEnabled',
+                   'SilentInstalledAppsEnabled', 'OemPreInstalledAppsEnabled', 'PreInstalledAppsEnabled') {
+        Set-Reg $cdm $n 0
+    }
+}
+
+
+# Фактичний стан HAGS від графічного драйвера (коли в реєстрі немає значення)
+function Test-HagsOn {
+    try {
+        if (-not ('WinGeHi.Hags' -as [type])) {
+            Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices;
+namespace WinGeHi { public static class Hags {
+  [StructLayout(LayoutKind.Sequential)] struct Info { public uint h; public uint lo; public int hi; public uint n; public int p; }
+  [StructLayout(LayoutKind.Sequential)] struct List { public uint n; public IntPtr a; }
+  [StructLayout(LayoutKind.Sequential)] struct Query { public uint h; public int type; public IntPtr data; public uint size; }
+  [DllImport("gdi32.dll")] static extern int D3DKMTEnumAdapters2(ref List l);
+  [DllImport("gdi32.dll")] static extern int D3DKMTQueryAdapterInfo(ref Query q);
+  public static bool On() {
+    var l = new List(); if (D3DKMTEnumAdapters2(ref l) != 0) return false;
+    int s = Marshal.SizeOf(typeof(Info)); l.a = Marshal.AllocHGlobal(s * (int)l.n); IntPtr d = Marshal.AllocHGlobal(4);
+    try {
+      if (D3DKMTEnumAdapters2(ref l) != 0) return false;
+      for (int i = 0; i < l.n; i++) {
+        var a = (Info)Marshal.PtrToStructure(IntPtr.Add(l.a, i * s), typeof(Info));
+        Marshal.WriteInt32(d, 0);
+        var q = new Query { h = a.h, type = 70, data = d, size = 4 };
+        if (D3DKMTQueryAdapterInfo(ref q) == 0 && (Marshal.ReadInt32(d) & 2) != 0) return true;
+      }
+      return false;
+    } finally { Marshal.FreeHGlobal(l.a); Marshal.FreeHGlobal(d); }
+  }
+}}
+'@
+        }
+        return [WinGeHi.Hags]::On()
+    } catch { return $false }
+}
+
+# Кооперативне керування фоновим завданням. Перевіряється лише між
+# системними кроками: активну системну команду примусово не перериваємо.
+function Wait-JobControl {
+    if (-not $script:Ctl) { return $true }
+    while ((Test-Path -LiteralPath "$($script:Ctl).pause") -and -not (Test-Path -LiteralPath "$($script:Ctl).cancel")) { Start-Sleep -Milliseconds 250 }
+    if (Test-Path -LiteralPath "$($script:Ctl).cancel") {
+        Log 'Скасування запитано. Поточний безпечний крок завершено; наступні кроки не запускатимуться.' 'Yellow'
+        return $false
+    }
+    return $true
+}
