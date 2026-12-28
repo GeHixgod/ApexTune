@@ -2,6 +2,8 @@
 function Invoke-Job([string]$File) {
     $job = Import-Clixml -LiteralPath $File
     $script:Ctl = $File
+    # смуги прогресу командлетів засмічують stderr прихованого процесу
+    $global:ProgressPreference = 'SilentlyContinue'
     Add-Type -AssemblyName PresentationFramework, Microsoft.VisualBasic
     # консоль прихована, тому всі запитання показуємо вікнами
     # невидиме вікно поверх усіх: без власника запит із прихованого процесу не видно

@@ -10,16 +10,16 @@ function Show-Gui {
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="WinGeHi 0.7 (UA)" Width="1320" Height="860" MinWidth="980" MinHeight="620"
-        WindowStartupLocation="CenterScreen" Background="#0E1014" Foreground="#ECEEF2"
+        WindowStartupLocation="CenterScreen" Background="#18181A" Foreground="#F3F3F4"
         FontFamily="Segoe UI" FontSize="15" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
   <Window.Resources>
     <Style TargetType="Button">
-      <Setter Property="Padding" Value="18,10"/><Setter Property="Background" Value="#232832"/>
-      <Setter Property="Foreground" Value="#ECEEF2"/><Setter Property="FontWeight" Value="SemiBold"/>
-      <Setter Property="Cursor" Value="Hand"/><Setter Property="Margin" Value="8,0,0,0"/>
+      <Setter Property="Padding" Value="14,8"/><Setter Property="Background" Value="#2B2B2F"/>
+      <Setter Property="Foreground" Value="#F3F3F4"/><Setter Property="FontSize" Value="13.5"/>
+      <Setter Property="Cursor" Value="Hand"/><Setter Property="Margin" Value="0,0,8,8"/>
       <Setter Property="Template"><Setter.Value>
         <ControlTemplate TargetType="Button">
-          <Border x:Name="b" Background="{TemplateBinding Background}" CornerRadius="10" Padding="{TemplateBinding Padding}">
+          <Border x:Name="b" Background="{TemplateBinding Background}" CornerRadius="6" Padding="{TemplateBinding Padding}">
             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
           </Border>
           <ControlTemplate.Triggers>
@@ -31,54 +31,61 @@ function Show-Gui {
       </Setter.Value></Setter>
     </Style>
     <Style x:Key="Nav" TargetType="RadioButton">
-      <Setter Property="Cursor" Value="Hand"/><Setter Property="Margin" Value="0,0,0,4"/>
+      <Setter Property="Cursor" Value="Hand"/><Setter Property="Margin" Value="0,0,0,2"/>
       <Setter Property="Template"><Setter.Value>
         <ControlTemplate TargetType="RadioButton">
-          <Border x:Name="b" Background="Transparent" CornerRadius="10" Padding="12,11">
-            <ContentPresenter/>
+          <Border x:Name="b" Background="Transparent" CornerRadius="6" Padding="0,9,10,9">
+            <Grid>
+              <Border x:Name="mark" Width="3" Height="18" CornerRadius="2" Background="#4CC38A" HorizontalAlignment="Left" Visibility="Hidden"/>
+              <ContentPresenter Margin="12,0,0,0"/>
+            </Grid>
           </Border>
           <ControlTemplate.Triggers>
-            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="#1B1F27"/></Trigger>
-            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="b" Property="Background" Value="#1B1F27"/></Trigger>
-            <Trigger Property="IsChecked" Value="True"><Setter TargetName="b" Property="Background" Value="#1E3A29"/></Trigger>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="#27272B"/></Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="b" Property="Background" Value="#27272B"/></Trigger>
+            <Trigger Property="IsChecked" Value="True">
+              <Setter TargetName="b" Property="Background" Value="#2D2D32"/>
+              <Setter TargetName="mark" Property="Visibility" Value="Visible"/>
+            </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
       </Setter.Value></Setter>
     </Style>
     <Style TargetType="CheckBox">
-      <Setter Property="Cursor" Value="Hand"/><Setter Property="Margin" Value="0,0,12,12"/>
+      <Setter Property="Cursor" Value="Hand"/><Setter Property="Margin" Value="0,0,0,4"/>
       <Setter Property="Template"><Setter.Value>
         <ControlTemplate TargetType="CheckBox">
-          <Border x:Name="card" Background="#171A21" BorderBrush="#252A34" BorderThickness="1" CornerRadius="14" Padding="18,16">
+          <Border x:Name="card" Background="#242427" BorderBrush="#323237" BorderThickness="1" CornerRadius="8" Padding="16,11">
             <Grid>
               <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-              <ContentPresenter Margin="0,0,16,0"/>
-              <Border x:Name="track" Grid.Column="1" Width="46" Height="26" CornerRadius="13" Background="#3A414E" VerticalAlignment="Top">
-                <Ellipse x:Name="dot" Width="20" Height="20" Fill="White" HorizontalAlignment="Left" Margin="3,0"/>
+              <ContentPresenter Margin="0,0,20,0" VerticalAlignment="Center"/>
+              <Border x:Name="track" Grid.Column="1" Width="40" Height="20" CornerRadius="10" Background="#242427" BorderBrush="#8A8A92" BorderThickness="1" VerticalAlignment="Center">
+                <Ellipse x:Name="dot" Width="12" Height="12" Fill="#B9B9C0" HorizontalAlignment="Left" Margin="3,0"/>
               </Border>
             </Grid>
           </Border>
           <ControlTemplate.Triggers>
-            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="card" Property="Background" Value="#1D212A"/></Trigger>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="card" Property="Background" Value="#2A2A2E"/></Trigger>
             <Trigger Property="IsChecked" Value="True">
-              <Setter TargetName="track" Property="Background" Value="#2FA85A"/>
+              <Setter TargetName="track" Property="Background" Value="#4CC38A"/>
+              <Setter TargetName="track" Property="BorderBrush" Value="#4CC38A"/>
+              <Setter TargetName="dot" Property="Fill" Value="#0C1F15"/>
               <Setter TargetName="dot" Property="HorizontalAlignment" Value="Right"/>
-              <Setter TargetName="card" Property="BorderBrush" Value="#2F7A4A"/>
             </Trigger>
             <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="card" Property="BorderBrush" Value="#8AB4F8"/></Trigger>
-            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="card" Property="Opacity" Value="0.5"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="card" Property="Opacity" Value="0.55"/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
       </Setter.Value></Setter>
     </Style>
     <Style TargetType="ScrollBar">
-      <Setter Property="Width" Value="8"/><Setter Property="MinWidth" Value="8"/>
+      <Setter Property="Width" Value="6"/><Setter Property="MinWidth" Value="6"/>
       <Setter Property="Template"><Setter.Value>
         <ControlTemplate TargetType="ScrollBar">
           <Track x:Name="PART_Track" IsDirectionReversed="True">
             <Track.Thumb>
               <Thumb><Thumb.Template><ControlTemplate TargetType="Thumb">
-                <Border Background="#3A414E" CornerRadius="4"/>
+                <Border Background="#4A4A52" CornerRadius="3"/>
               </ControlTemplate></Thumb.Template></Thumb>
             </Track.Thumb>
           </Track>
@@ -91,77 +98,76 @@ function Show-Gui {
     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
     <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
 
-    <Border x:Name="Side" Width="270" Visibility="Collapsed" Grid.RowSpan="3" Background="#12151B" Padding="14,20">
+    <Border x:Name="Side" Width="232" Grid.RowSpan="3" Background="#1C1C1F" Padding="10,16">
       <DockPanel>
-        <Border DockPanel.Dock="Top" Background="#1A202A" BorderBrush="#2B3544" BorderThickness="1" CornerRadius="14" Padding="13" Margin="0,0,0,20">
-          <Grid>
-            <Grid.ColumnDefinitions><ColumnDefinition Width="42"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-            <Border Width="38" Height="38" CornerRadius="11" Background="#1D5737" VerticalAlignment="Center">
-              <TextBlock Text="W" FontSize="24" FontWeight="Bold" Foreground="#8BE0A8" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-            </Border>
-            <StackPanel Grid.Column="1" Margin="11,0,0,0" VerticalAlignment="Center">
-              <TextBlock Text="WinGeHi" FontSize="23" FontWeight="Bold"/>
-              <TextBlock Text="WINDOWS HELPER · 0.7" Foreground="#6EBA8B" FontSize="10" FontWeight="SemiBold"/>
-              <TextBlock x:Name="WinInfo" Foreground="#8B93A3" FontSize="12" TextWrapping="Wrap"/>
-            </StackPanel>
-          </Grid>
-        </Border>
+        <StackPanel DockPanel.Dock="Top" Margin="12,0,0,10">
+          <TextBlock Text="WinGeHi" FontSize="22" FontWeight="SemiBold"/>
+          <TextBlock Text="версія 0.7" Foreground="#85858E" FontSize="12"/>
+        </StackPanel>
+        <TextBlock x:Name="WinInfo" DockPanel.Dock="Bottom" Margin="12,10,4,0" Foreground="#85858E" FontSize="11.5" TextWrapping="Wrap"/>
         <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="Nav"/></ScrollViewer>
       </DockPanel>
     </Border>
 
-    <DockPanel Grid.Column="1" Margin="24,20,12,0">
-      <Grid x:Name="Toolbar" DockPanel.Dock="Top" Margin="0,0,12,16">
-        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-        <Border Background="#171A21" BorderBrush="#252A34" BorderThickness="1" CornerRadius="10">
+    <DockPanel Grid.Column="1" Margin="28,18,16,0">
+      <Grid DockPanel.Dock="Top" Margin="0,0,12,14">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="280"/></Grid.ColumnDefinitions>
+        <TextBlock x:Name="PageTitle" FontSize="24" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,16,0"/>
+        <Border Grid.Column="1" Background="#242427" BorderBrush="#3A3A40" BorderThickness="1" CornerRadius="6">
           <Grid>
-            <TextBlock x:Name="Hint" Text="Пошук твіка: Edge, BitLocker, OneDrive…" Foreground="#6C7484" Margin="16,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
-            <TextBox x:Name="Search" Background="Transparent" BorderThickness="0" Foreground="#ECEEF2" CaretBrush="#ECEEF2" Padding="13,10" VerticalContentAlignment="Center"/>
+            <TextBlock x:Name="Hint" Text="Пошук (Ctrl+F)" Foreground="#85858E" FontSize="13.5" Margin="14,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
+            <TextBox x:Name="Search" Background="Transparent" BorderThickness="0" Foreground="#F3F3F4" CaretBrush="#F3F3F4" Padding="11,8" FontSize="13.5"/>
           </Grid>
         </Border>
-        <StackPanel Grid.Column="1" Orientation="Horizontal">
-          <Button x:Name="BtnHide"/>
-          <Button x:Name="BtnCat" Content="Вибрати категорію"/>
-          <Button x:Name="BtnAuto" Content="Рекомендовані"/>
-          <Button x:Name="BtnSaveProfile" Content="Зберегти профіль"/>
-          <Button x:Name="BtnLoadProfile" Content="Завантажити профіль"/>
-          <Button x:Name="BtnNone" Content="Зняти все"/>
-        </StackPanel>
       </Grid>
-      <TextBlock DockPanel.Dock="Top" x:Name="PageTitle" FontSize="22" FontWeight="SemiBold" Margin="2,0,0,14"/>
+      <WrapPanel x:Name="Toolbar" DockPanel.Dock="Top" Margin="0,0,0,6">
+        <Button x:Name="BtnAuto" Content="Рекомендовані"/>
+        <Button x:Name="BtnCat" Content="Вибрати весь розділ"/>
+        <Button x:Name="BtnNone" Content="Зняти вибір"/>
+        <Button x:Name="BtnHide"/>
+        <Button x:Name="BtnMore" Content="Профіль ▾" Background="Transparent"/>
+        <Popup x:Name="MorePopup" PlacementTarget="{Binding ElementName=BtnMore}" Placement="Bottom" StaysOpen="False">
+          <Border Background="#2B2B2F" BorderBrush="#45454C" BorderThickness="1" CornerRadius="8" Padding="6,6,6,2">
+            <StackPanel>
+              <Button x:Name="BtnSaveProfile" Content="Зберегти профіль" Margin="0,0,0,4"/>
+              <Button x:Name="BtnLoadProfile" Content="Завантажити профіль" Margin="0,0,0,4"/>
+            </StackPanel>
+          </Border>
+        </Popup>
+      </WrapPanel>
+      <StackPanel x:Name="SubTabs" DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,4"/>
       <ScrollViewer x:Name="Scroll" VerticalScrollBarVisibility="Auto">
-        <StackPanel>
-          <WrapPanel x:Name="HomePanel"/>
-          <StackPanel x:Name="UacPanel" Visibility="Collapsed" Margin="0,0,12,12"/>
-          <StackPanel x:Name="SetupPanel" Visibility="Collapsed" Margin="0,0,12,12"/>
-          <StackPanel x:Name="AppsPanel" Visibility="Collapsed" Margin="0,0,12,12"/>
-          <StackPanel x:Name="RemovePanel" Visibility="Collapsed" Margin="0,0,12,12"/>
-          <StackPanel x:Name="SystemPanel" Visibility="Collapsed" Margin="0,0,12,12"/>
-          <StackPanel x:Name="ProfilesPanel" Visibility="Collapsed" Margin="0,0,12,12"/>
-          <StackPanel x:Name="SettingsPanel" Visibility="Collapsed" Margin="0,0,12,12"/>
-          <Grid x:Name="HistoryPanel" Visibility="Collapsed" Margin="0,0,12,12">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="300"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-            <Border Grid.Column="0" Background="#171A21" BorderBrush="#252A34" BorderThickness="1" CornerRadius="12" Padding="10" Margin="0,0,10,0">
+        <StackPanel MaxWidth="1000" Margin="0,0,10,12">
+          <StackPanel x:Name="UacPanel" Visibility="Collapsed" Margin="0,0,0,12"/>
+          <StackPanel x:Name="SetupPanel" Visibility="Collapsed"/>
+          <StackPanel x:Name="AppsPanel" Visibility="Collapsed"/>
+          <StackPanel x:Name="RemovePanel" Visibility="Collapsed"/>
+          <StackPanel x:Name="SystemPanel" Visibility="Collapsed"/>
+          <StackPanel x:Name="ProfilesPanel" Visibility="Collapsed"/>
+          <StackPanel x:Name="SettingsPanel" Visibility="Collapsed"/>
+          <Grid x:Name="HistoryPanel" Visibility="Collapsed" Height="460">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="280"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <Border Background="#242427" CornerRadius="8" Padding="10" Margin="0,0,10,0">
               <DockPanel>
                 <Button x:Name="HistoryRefresh" DockPanel.Dock="Top" Content="Оновити історію" Margin="0,0,0,8"/>
-                <ListBox x:Name="HistoryList" Background="Transparent" BorderThickness="0" Foreground="#ECEEF2"/>
+                <ListBox x:Name="HistoryList" Background="Transparent" BorderThickness="0" Foreground="#F3F3F4"/>
               </DockPanel>
             </Border>
-            <Border Grid.Column="1" Background="#090C11" BorderBrush="#252A34" BorderThickness="1" CornerRadius="12" Padding="10">
-              <TextBox x:Name="HistoryText" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" Background="Transparent" BorderThickness="0" Foreground="#B9C8D9" FontFamily="Consolas" FontSize="12"/>
+            <Border Grid.Column="1" Background="#151517" CornerRadius="8" Padding="10">
+              <TextBox x:Name="HistoryText" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" Background="Transparent" BorderThickness="0" Foreground="#C4C4CC" FontFamily="Consolas" FontSize="12"/>
             </Border>
           </Grid>
           <StackPanel x:Name="Sections"/>
-          <TextBlock x:Name="Empty" Text="Нічого не знайдено" Foreground="#8B93A3" Visibility="Collapsed"/>
+          <TextBlock x:Name="Empty" Text="Нічого не знайдено" Foreground="#85858E" Visibility="Collapsed"/>
         </StackPanel>
       </ScrollViewer>
     </DockPanel>
 
-    <Border x:Name="RunPanel" Grid.Row="1" Grid.Column="1" Margin="24,8,12,0" Padding="12" Background="#111820" BorderBrush="#2A3947" BorderThickness="1" CornerRadius="12" Visibility="Collapsed">
+    <Border x:Name="RunPanel" Grid.Row="1" Grid.Column="1" Margin="28,8,16,8" Padding="12" Background="#1F1F22" BorderBrush="#323237" BorderThickness="1" CornerRadius="12" Visibility="Collapsed">
       <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="8"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
         <DockPanel Grid.Row="0"><TextBlock x:Name="RunPercent" DockPanel.Dock="Right" Text="0%" Foreground="#65D995" FontSize="16" FontWeight="Bold" Margin="12,0,0,0"/><TextBlock x:Name="RunStep" Text="Підготовка..." Foreground="#DCE6EF" FontSize="13" VerticalAlignment="Center"/></DockPanel>
         <Grid Grid.Row="1" Height="18">
-          <ProgressBar x:Name="RunBar" Height="8" VerticalAlignment="Center" Minimum="0" Maximum="100" Value="0" Foreground="#36B875" Background="#26313C"/>
+          <ProgressBar x:Name="RunBar" Height="8" VerticalAlignment="Center" Minimum="0" Maximum="100" Value="0" Foreground="#4CC38A" Background="#323237"/>
           <TextBlock x:Name="RunBarLabel" Text="0 з 0 · Очікування" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="10" FontWeight="SemiBold" Foreground="#F1F5F9"/>
         </Grid>
         <Grid Grid.Row="2" Margin="0,8,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -170,17 +176,17 @@ function Show-Gui {
           <Button x:Name="RunPause" Grid.Column="2" Content="Пауза" Padding="12,5" Margin="6,0,0,0"/>
           <Button x:Name="RunCancel" Grid.Column="3" Content="Скасувати" Padding="12,5" Margin="6,0,0,0" Background="#713B43"/>
         </Grid>
-        <RichTextBox x:Name="RunConsole" Grid.Row="3" Margin="0,8,0,0" Height="64" MaxHeight="88" IsReadOnly="True" Background="#090C11" BorderBrush="#26313C" Foreground="#9FB0C1" FontFamily="Consolas" FontSize="11" Padding="8" VerticalScrollBarVisibility="Auto">
+        <RichTextBox x:Name="RunConsole" Grid.Row="3" Margin="0,8,0,0" Height="110" IsReadOnly="True" Background="#151517" BorderBrush="#323237" Foreground="#9FB0C1" FontFamily="Consolas" FontSize="11" Padding="8" VerticalScrollBarVisibility="Auto">
           <FlowDocument PagePadding="0"><Paragraph Foreground="#8192A3">Очікування повідомлень...</Paragraph></FlowDocument>
         </RichTextBox>
       </Grid>
     </Border>
 
-    <Border Grid.Row="2" Grid.Column="1" BorderBrush="#252A34" BorderThickness="0,1,0,0" Padding="24,14">
+    <Border Grid.Row="2" Grid.Column="1" Background="#1C1C1F" Padding="28,12,28,4">
       <DockPanel LastChildFill="False">
-        <Button x:Name="BtnUndo" DockPanel.Dock="Left" Content="Відкат змін" Margin="0"/>
-        <Button x:Name="BtnApply" DockPanel.Dock="Right" Background="#238B4A" Padding="40,12" FontSize="17"/>
-        <TextBlock x:Name="Warn" DockPanel.Dock="Right" Foreground="#E5B567" VerticalAlignment="Center" Margin="0,0,16,0"/>
+        <Button x:Name="BtnUndo" DockPanel.Dock="Left" Content="↶ Відкат змін"/>
+        <Button x:Name="BtnApply" DockPanel.Dock="Right" Background="#4CC38A" Foreground="#0C1F15" FontWeight="SemiBold" FontSize="15" Padding="30,10" Margin="0,0,0,8"/>
+        <TextBlock x:Name="Warn" DockPanel.Dock="Right" Foreground="#E5B567" FontSize="13" VerticalAlignment="Center" Margin="0,0,16,8"/>
       </DockPanel>
     </Border>
   </Grid>
@@ -189,24 +195,19 @@ function Show-Gui {
     $win = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $xaml))
     $brush = New-Object Windows.Media.BrushConverter
     $ui = @{}
-    foreach ($n in 'Side', 'HomePanel', 'WinInfo', 'Nav', 'Hint', 'Search', 'BtnAuto', 'BtnHide', 'BtnCat', 'Toolbar', 'UacPanel', 'SetupPanel', 'AppsPanel', 'RemovePanel', 'SystemPanel', 'ProfilesPanel', 'SettingsPanel', 'BtnSaveProfile', 'BtnLoadProfile', 'BtnNone', 'PageTitle', 'Scroll', 'Sections', 'Empty', 'BtnUndo', 'BtnApply', 'Warn', 'RunPanel', 'RunPercent', 'RunStep', 'RunBar', 'RunBarLabel', 'RunStatus', 'RunConsole', 'RunPause', 'RunCancel', 'RunStats', 'HistoryPanel', 'HistoryList', 'HistoryText', 'HistoryRefresh') {
+    foreach ($n in 'Side', 'SubTabs', 'BtnMore', 'MorePopup', 'WinInfo', 'Nav', 'Hint', 'Search', 'BtnAuto', 'BtnHide', 'BtnCat', 'Toolbar', 'UacPanel', 'SetupPanel', 'AppsPanel', 'RemovePanel', 'SystemPanel', 'ProfilesPanel', 'SettingsPanel', 'BtnSaveProfile', 'BtnLoadProfile', 'BtnNone', 'PageTitle', 'Scroll', 'Sections', 'Empty', 'BtnUndo', 'BtnApply', 'Warn', 'RunPanel', 'RunPercent', 'RunStep', 'RunBar', 'RunBarLabel', 'RunStatus', 'RunConsole', 'RunPause', 'RunCancel', 'RunStats', 'HistoryPanel', 'HistoryList', 'HistoryText', 'HistoryRefresh') {
         $ui[$n] = $win.FindName($n)
     }
     
     $categories = @(
-        @{ T = 'Головна'; I = 0xE80F; K = @(); Home = $true; G = 'ПОЧАТОК' },
-        @{ T = 'Перший старт';          I = 0xE7C1; K = @(); Setup = $true },
+        @{ T = 'Перший старт';          I = 0xE7C1; K = @(); Setup = $true; G = 'ПОЧАТОК' },
         @{ T = 'Ігри'; I = 0xE7FC; K = 'GM_MODE', 'GM_HAGS', 'GM_WINDOW', 'GAMEBAR', 'ES_RESP', 'ES_MPO', 'ES_PAGING', 'ES_MEMCOMP'; G = 'ОПТИМІЗАЦІЯ' },
         @{ T = 'Продуктивність'; I = 0xEC4A; K = 'FASTBOOT', 'HIBER', 'POWERPLAN', 'BG', 'EDGE', 'SERV', 'INDEX', 'FAST', 'STARTUP' },
         @{ T = 'Система Windows'; I = 0xE771; K = 'VISUAL', 'STARTCLEAN', 'UI_ADS', 'UI_WIDGETS', 'UI_COPILOT', 'CTX', 'QL_ENDTASK', 'QL_NUMLOCK', 'XT_DELAY', 'XT_STICKY', 'XT_DRAG', 'XT_HOVER', 'EX_HIDDEN', 'EX_EXT', 'EX_THISPC', 'FOLDERS', 'RECENT', 'NOUPDATE', 'DRV', 'MAINT', 'DV_BITLOCKER', 'DV_WPBT', 'DV_META', 'DV_LONGPATH', 'COREISO', 'APPS', 'ONEDRIVE' },
         @{ T = 'Приватність і мережа'; I = 0xE72E; K = 'PR_ADID', 'PR_HISTORY', 'PR_RECALL', 'AI_CLICK', 'AI_NOTEPAD', 'AI_PAINT', 'AI_EDGE', 'STORESEARCH', 'PHONE', 'HD_RDP', 'HD_ASSIST', 'HD_SMB1', 'HD_FIREWALL', 'DELIVERY', 'DNSFLUSH', 'NETTEST' },
         @{ T = 'Диски та обслуговування'; I = 0xE90F; K = 'CLEAN', 'CLEANPLUS', 'TRIM', 'RSTORAGE', 'FS', 'SYSREPAIR', 'PCREPORT', 'RP' },
-        @{ T = 'Встановлення'; I = 0xE896; K = @(); G = 'ПРОГРАМИ'; Page = 'apps' },
-        @{ T = 'Видалення'; I = 0xE74D; K = @(); Page = 'remove' },
-        @{ T = 'Мої профілі'; I = 0xE8A5; K = @(); Page = 'profiles' },
-        @{ T = 'Системна інформація'; I = 0xE9F9; K = @(); Page = 'system' },
-        @{ T = 'Налаштування'; I = 0xE713; K = @(); Page = 'settings' },
-        @{ T = 'Історія'; I = 0xE81C; K = @(); Page = 'history' }
+        @{ T = 'Програми'; I = 0xE896; K = @(); G = 'ПРОГРАМИ'; Page = 'apps'; Tabs = @(@('Встановлення', 'apps'), @('Видалення', 'remove')) },
+        @{ T = 'Налаштування'; I = 0xE713; K = @(); G = 'КЕРУВАННЯ'; Page = 'settings'; Tabs = @(@('Загальні', 'settings'), @('Мої профілі', 'profiles'), @('Системна інформація', 'system'), @('Історія', 'history')) }
     )
     $allKeys = @($categories | ForEach-Object { $_.K })
 
@@ -242,10 +243,10 @@ function Show-Gui {
     $grids = @{}
     foreach ($sec in $sections) {
         $sec.Head = New-Object Windows.Controls.Button
-        $sec.Head.HorizontalAlignment = 'Left'; $sec.Head.Margin = '0,4,0,10'; $sec.Head.Tag = $sec.T
+        $sec.Head.HorizontalAlignment = 'Left'; $sec.Head.Margin = '0,10,0,6'; $sec.Head.Padding = '2,2'; $sec.Head.FontWeight = 'SemiBold'; $sec.Head.Background = $brush.ConvertFromString('Transparent'); $sec.Head.Tag = $sec.T
         $sec.Head.Add_Click({ $script:Folded[$this.Tag] = -not $script:Folded[$this.Tag]; & $showSections })
         $sec.Grid = New-Object Windows.Controls.Primitives.UniformGrid
-        $sec.Grid.Columns = 2
+        $sec.Grid.Columns = 1
         foreach ($k in $sec.K) { $grids[$k] = $sec.Grid }
         [void]$ui.Sections.Children.Add($sec.Head)
         [void]$ui.Sections.Children.Add($sec.Grid)
@@ -260,13 +261,11 @@ function Show-Gui {
         $done = $false
         $panel = New-Object Windows.Controls.StackPanel
 
-        $title = New-Text $item.Q '#FFFFFF' 16
-        $title.FontWeight = 'SemiBold'
-        [void]$panel.Children.Add($title)
-
-        $desc = New-Text ($item.Desc -replace '^Що робить:\s*', '') '#A7AFBD' 14
-        $desc.Margin = '0,6,0,10'
-        [void]$panel.Children.Add($desc)
+        $line = New-Object Windows.Controls.WrapPanel
+        $title = New-Text $item.Q '#F3F3F4' 14.5
+        $title.Margin = '0,0,10,0'
+        [void]$line.Children.Add($title)
+        [void]$panel.Children.Add($line)
 
         $label, $fg, $bg = switch ($item.RecType) {
             'yes'   { 'Радимо',       '#6EE7A0', '#173324' }
@@ -279,9 +278,12 @@ function Show-Gui {
         }
         $pill = New-Object Windows.Controls.Border
         $pill.Background = $brush.ConvertFromString($bg)
-        $pill.CornerRadius = '6'; $pill.Padding = '8,2'; $pill.HorizontalAlignment = 'Left'
-        $pill.Child = New-Text $label $fg 12.5
-        [void]$panel.Children.Add($pill)
+        $pill.CornerRadius = '4'; $pill.Padding = '6,0'; $pill.VerticalAlignment = 'Center'
+        $pill.Child = New-Text $label $fg 11.5
+        [void]$line.Children.Add($pill)
+        $desc = New-Text ($item.Desc -replace '^Що робить:\s*', '') '#9D9DA6' 12.5
+        $desc.Margin = '0,3,0,0'
+        [void]$panel.Children.Add($desc)
 
         $cb = New-Object Windows.Controls.CheckBox
         $cb.Content = $panel
@@ -428,12 +430,6 @@ function Show-Gui {
 
     $script:PagesReady = $false
     $script:GuiCat = $categories[0]
-    foreach ($nav in $navs | Where-Object { -not $_.Cat.Home }) {
-        $tile = New-Object Windows.Controls.Button
-        $tile.Content = $nav.Cat.T; $tile.Tag = $nav.Button; $tile.Width = 260; $tile.Height = 90; $tile.Margin = '0,0,12,12'; $tile.FontSize = 17
-        $tile.Add_Click({ $this.Tag.IsChecked = $true })
-        [void]$ui.HomePanel.Children.Add($tile)
-    }
     # порожні секції ховаються; під час пошуку всі розкриті
     $showSections = {
         $q = $ui.Search.Text.Trim()
@@ -466,10 +462,24 @@ function Show-Gui {
             $ui[$name].Visibility = if ($onSetup) { 'Collapsed' } else { 'Visible' }
         }
         $page = [string]$script:GuiCat.Page
+        # вкладки всередині розділу
+        $ui.SubTabs.Children.Clear()
+        if ($script:GuiCat.Tabs -and -not $q) {
+            if (-not $script:SubPage) { $script:SubPage = @{} }
+            if ($script:SubPage[$script:GuiCat.T]) { $page = $script:SubPage[$script:GuiCat.T] }
+            foreach ($tab in $script:GuiCat.Tabs) {
+                $tb = New-Object Windows.Controls.Button
+                $tb.Content = $tab[0]; $tb.Tag = $tab[1]; $tb.Margin = '0,0,8,0'
+                if ($tab[1] -eq $page) { $tb.Background = $brush.ConvertFromString('#1E3A29') }
+                $tb.Add_Click({ $script:SubPage[$script:GuiCat.T] = [string]$this.Tag; & $filter })
+                [void]$ui.SubTabs.Children.Add($tb)
+            }
+        }
         if (($page -eq 'apps' -or $page -eq 'remove') -and -not $script:PagesReady) {
             $script:PagesReady = $true
             Initialize-AppPages $win $ui.AppsPanel $ui.RemovePanel
         }
+        if ($q) { $page = '' }
         $ui.AppsPanel.Visibility = if ($page -eq 'apps') { 'Visible' } else { 'Collapsed' }
         $ui.RemovePanel.Visibility = if ($page -eq 'remove') { 'Visible' } else { 'Collapsed' }
         $ui.SystemPanel.Visibility = if ($page -eq 'system') { 'Visible' } else { 'Collapsed' }
@@ -540,22 +550,20 @@ function Show-Gui {
         $ui.Toolbar.Visibility = if ($page) { 'Collapsed' } else { 'Visible' }
         if ($page) { $ui.Empty.Visibility = 'Collapsed' }
         foreach ($name in 'BtnApply', 'Warn') { if ($page -and -not $script:GuiCat.K.Count) { $ui[$name].Visibility = 'Collapsed' } }
-        $isHome = [bool]$script:GuiCat.Home -and -not $q
-        $ui.Side.Visibility = 'Visible'
-        $ui.HomePanel.Visibility = if ($isHome) { 'Visible' } else { 'Collapsed' }
-        if ($isHome) { foreach ($name in 'Toolbar', 'Empty', 'BtnApply', 'Warn') { $ui[$name].Visibility = 'Collapsed' } }
         & $showSections
         $ui.Scroll.ScrollToTop()
     }
     $refresh = {
         foreach ($n in $navs) {
-            $on = @($n.Cat.K | Where-Object { $boxes[$_].IsChecked -and -not $applied[$_] }).Count
-            $n.Count.Text = if ($n.Cat.Setup -or $queue.Count -or -not $n.Cat.K.Count) { '' } else { "$on/$($n.Cat.K.Count)" }
+            $done = @($n.Cat.K | Where-Object { $applied[$_] }).Count
+            $new = @($n.Cat.K | Where-Object { $boxes[$_].IsChecked -and -not $applied[$_] }).Count
+            $n.Count.Text = if ($n.Cat.Setup -or $queue.Count -or -not $n.Cat.K.Count) { '' } elseif ($new) { "$done/$($n.Cat.K.Count)  +$new" } else { "$done/$($n.Cat.K.Count)" }
         }
         $total = @($boxes.Keys | Where-Object { $boxes[$_].IsChecked -and -not $applied[$_] }).Count
-        $back = @($applied.Keys | Where-Object { -not $boxes[$_].IsChecked }).Count
+        $back = @($applied.Keys | Where-Object { $applied[$_] -and -not $boxes[$_].IsChecked }).Count
         $ui.BtnApply.Content = if ($back) { "Застосувати ($total) · відкотити ($back)" } else { "Застосувати ($total)" }
-        $ui.BtnHide.Content = if ($script:HideDone) { "Показати застосовані ($($applied.Count))" } else { "Сховати застосовані ($($applied.Count))" }
+        $doneAll = @($applied.Keys | Where-Object { $applied[$_] }).Count
+        $ui.BtnHide.Content = if ($script:HideDone) { "Показати застосовані ($doneAll)" } else { "Сховати застосовані ($doneAll)" }
         foreach ($key in @($applied.Keys)) {
             if (-not $applied[$key]) { continue }
             if ($key -notin $revertable) { continue }
@@ -581,6 +589,9 @@ function Show-Gui {
     $ui.BtnAuto.Add_Click({ foreach ($i in $Items) { if (-not $applied[$i.K]) { $boxes[$i.K].IsChecked = ($i.D -eq 1) } } })
     $ui.BtnCat.Add_Click({ foreach ($key in $script:GuiCat.K) { if (-not $applied[$key] -and ($key -notlike 'ES_*' -or $script:GuiCat.T -ne 'Ігри')) { $boxes[$key].IsChecked = $true } } })
     $win.Add_KeyDown({ if ($_.Key -eq 'F' -and [Windows.Input.Keyboard]::Modifiers -eq 'Control') { $ui.Search.Focus() | Out-Null } })
+    $ui.BtnMore.Add_Click({ $ui.MorePopup.IsOpen = -not $ui.MorePopup.IsOpen })
+    $ui.BtnSaveProfile.Add_Click({ $ui.MorePopup.IsOpen = $false })
+    $ui.BtnLoadProfile.Add_Click({ $ui.MorePopup.IsOpen = $false })
     $ui.BtnSaveProfile.Add_Click({
         try {
             $dlg = New-Object Microsoft.Win32.SaveFileDialog
@@ -633,6 +644,7 @@ function Show-Gui {
         $args = "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $Root 'WinGeHi_uk.ps1')`" -JobFile `"$file`""
         try {
             $runState.Process = Start-Process powershell.exe -PassThru -WindowStyle Hidden -RedirectStandardOutput $out -RedirectStandardError "$file.err" -ArgumentList $args -ErrorAction Stop
+            $null = $runState.Process.Handle   # без цього PowerShell 5.1 не віддає код завершення
             $runTimer.Start()
         } catch {
             $runState.Done = $true
@@ -685,13 +697,17 @@ function Show-Gui {
                     elseif ($kind -eq 'warning') { $ui.RunStatus.Text = 'Є попередження' }
                 } elseif ($line) {
                     $ui.RunStatus.Text = $line
-                    $kind = if ($line -match '(?i)помил|error|failed|exception') { 'error' } elseif ($line -match '(?i)уваг|warning|пропущ') { 'warning' } elseif ($line -match '(?i)заверш|успіш|готово|success') { 'success' } else { 'info' }
+                    $kind = if ($line -match '(?i)^\s*(увага|warning|попередження)\s*:') { 'warning' } elseif ($line -match '(?i)помил|error|failed|exception') { 'error' } elseif ($line -match '(?i)уваг|warning|пропущ') { 'warning' } elseif ($line -match '(?i)заверш|успіш|готово|success') { 'success' } else { 'info' }
                     & $appendConsole $line $kind
                 }
             }
         }
         if (-not $runState.Process -or -not $runState.Process.HasExited) { return }
         $runTimer.Stop(); $err = Get-Content "$($runState.File).err" -Raw -ErrorAction SilentlyContinue; $runState.Done = $true
+        # PowerShell пише в stderr і службові записи (прогрес, попередження) у форматі CLIXML: це не помилки
+        if ($err -match '^\s*#< CLIXML') {
+            $err = (@([regex]::Matches($err, '<S S="Error">(.*?)</S>') | ForEach-Object { $_.Groups[1].Value -replace '_x000D__x000A_', ' ' }) -join ' ').Trim()
+        }
         try {
             $historyDir = $LogDir
             $null = New-Item -ItemType Directory -Path $historyDir -Force
@@ -704,7 +720,7 @@ function Show-Gui {
         if ($realErr -gt 0) { $ui.RunStatus.Text = "Завершено з помилками: $realErr"; & $appendConsole "ПОМИЛКИ: $realErr" 'error' }
         elseif ($err) { $ui.RunStatus.Text = 'Завершено. За потреби перезавантажте Windows.'; & $appendConsole ("Примітка з фонового процесу: " + $err.Trim()) 'warning' }
         else { $ui.RunStatus.Text = 'Завершено. За потреби перезавантажте Windows.'; & $appendConsole '> Завершено.' 'success' }
-        if ($runState.Process.ExitCode -ne 0 -and $realErr -eq 0 -and -not $err) { $ui.RunStatus.Text = "Процес завершився з кодом $($runState.Process.ExitCode)" }
+        if ($null -ne $runState.Process.ExitCode -and $runState.Process.ExitCode -ne 0 -and $realErr -eq 0 -and -not $err) { $ui.RunStatus.Text = "Процес завершився з кодом $($runState.Process.ExitCode)" }
         $ui.RunBar.Value = 100; $ui.RunPercent.Text = '100%'
         $ui.RunStep.Text = if ($realErr -gt 0) { 'Операцію завершено з помилками' } else { 'Операцію завершено' }
         $ui.RunBarLabel.Text = if ($realErr -gt 0) { 'Потрібна перевірка результату' } else { 'Виконання завершено' }
@@ -771,6 +787,7 @@ function Show-Gui {
         if ($ui.Warn.Text) { $msg += "`n`n$($ui.Warn.Text) (видалення програм/OneDrive або очищення файлів і кешу)." }
         if ([Windows.MessageBox]::Show($msg,'WinGeHi','YesNo','Question') -eq 'Yes') { $script:GuiSel = $sel; $script:GuiRevert = $back; & $startEmbedded @{ Action = 'apply'; Sel = $sel; Revert = $back } }
     })
+    if (-not $script:LastCat) { $script:LastCat = 'Ігри' }
     $startPage = [Math]::Max(0, [array]::IndexOf(@($categories | ForEach-Object { $_.T }), $script:LastCat))
     $navs[$startPage].Button.IsChecked = $true
     & $filter
@@ -785,7 +802,7 @@ function Show-Gui {
     $scanner.Interval = [TimeSpan]::FromMilliseconds(15)
     $scanner.Add_Tick({
         if ($null -eq $ui.WinInfo.Tag) {
-            $ui.WinInfo.Tag = 1; $ui.WinInfo.Text = (Get-SystemSummary)
+            $ui.WinInfo.Tag = 1; $ui.WinInfo.Text = ((Get-SystemSummary) -replace '\s{2,}', ' ' -replace '\s*\|\s*', "`n")
             $script:RecallOn = ((Get-RecallState) -in 'Enabled', 'EnablePending'); return
         }
         if ($queue.Count) {

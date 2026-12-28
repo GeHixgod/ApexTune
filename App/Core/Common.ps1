@@ -5,7 +5,7 @@
 
 function Info([string]$m, [string]$c = 'Gray') {
     if ($script:Ctl) {
-        $kind = switch -Regex ($c) { 'Green' { 'success'; break } 'Red' { 'error'; break } 'Yellow' { 'warning'; break } 'Cyan' { 'step'; break } 'DarkYellow' { 'warning'; break } default { 'info' } }
+        $kind = switch -Regex ($c) { 'Green' { 'success'; break } 'Red' { 'error'; break } 'Cyan' { 'step'; break } 'DarkYellow' { 'warning'; break } default { 'info' } }
         [Console]::Out.WriteLine("##L|$kind|$m"); [Console]::Out.Flush()
     } else { Write-Host $m -ForegroundColor $c }
 }
@@ -22,7 +22,7 @@ function Log([string]$Msg, [string]$Color = 'Gray') {
         $kind = switch -Regex ($Color) {
             'Green' { 'success'; break }
             'Red' { 'error'; break }
-            'Yellow' { 'warning'; break }
+           
             'Cyan' { 'step'; break }
             'DarkYellow' { 'warning'; break }
             default { 'info' }

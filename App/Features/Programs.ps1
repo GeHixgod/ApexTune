@@ -20,12 +20,15 @@ function New-IconTile([string]$Name, $Source) {
 }
 
 function Get-WebIcon($App) {
-    # OnDemand: завантаження не блокує UI-потік.
+    if ($App.Icon -eq 'none') { return $null }
     $url = if ($App.Icon) { $App.Icon } else { "https://www.google.com/s2/favicons?sz=64&domain=$(([uri]$App.Url).Host)" }
     try {
+        # віддалена картинка завантажується у фоні й не блокує вікно
         $bi = New-Object Windows.Media.Imaging.BitmapImage
-        $bi.CacheOption = 'OnDemand'
-        $bi.BeginLoad([uri]$url)
+        $bi.BeginInit()
+        $bi.UriSource = [uri]$url
+        $bi.DecodePixelWidth = 56
+        $bi.EndInit()
         return $bi
     } catch { return $null }
 }
