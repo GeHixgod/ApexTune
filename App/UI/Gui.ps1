@@ -2,6 +2,7 @@
 #  Графічне вікно (WPF). Повертає 'apply', 'restore' або 'exit'
 # ---------------------------------------------------------------------
 function Show-Gui {
+    $timer = [Diagnostics.Stopwatch]::StartNew()
     Add-Type -AssemblyName PresentationFramework
     Write-Host (Tr 'scanning') -ForegroundColor DarkGray
     $script:RecallOn = ((Get-RecallState) -in 'Enabled', 'EnablePending')
@@ -126,7 +127,7 @@ function Show-Gui {
           <StackPanel x:Name="SetupPanel" Visibility="Collapsed" Margin="0,0,12,12"/>
           <StackPanel x:Name="AppsPanel" Visibility="Collapsed" Margin="0,0,12,12"/>
           <StackPanel x:Name="RemovePanel" Visibility="Collapsed" Margin="0,0,12,12"/>
-          <UniformGrid x:Name="Cards" Columns="2" VerticalAlignment="Top"/>
+          <StackPanel x:Name="Sections"/>
           <TextBlock x:Name="Empty" Text="Нічого не знайдено" Foreground="#8B93A3" Visibility="Collapsed"/>
         </StackPanel>
       </ScrollViewer>
@@ -145,24 +146,22 @@ function Show-Gui {
     $win = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $xaml))
     $brush = New-Object Windows.Media.BrushConverter
     $ui = @{}
-    foreach ($n in 'WinInfo', 'Nav', 'Hint', 'Search', 'BtnAuto', 'BtnHide', 'BtnCat', 'Toolbar', 'UacPanel', 'SetupPanel', 'AppsPanel', 'RemovePanel', 'BtnSaveProfile', 'BtnLoadProfile', 'BtnNone', 'PageTitle', 'Scroll', 'Cards', 'Empty', 'BtnUndo', 'BtnApply', 'Warn') {
+    foreach ($n in 'WinInfo', 'Nav', 'Hint', 'Search', 'BtnAuto', 'BtnHide', 'BtnCat', 'Toolbar', 'UacPanel', 'SetupPanel', 'AppsPanel', 'RemovePanel', 'BtnSaveProfile', 'BtnLoadProfile', 'BtnNone', 'PageTitle', 'Scroll', 'Sections', 'Empty', 'BtnUndo', 'BtnApply', 'Warn') {
         $ui[$n] = $win.FindName($n)
     }
     $ui.WinInfo.Text = (Get-SystemSummary)
 
     $categories = @(
         @{ T = 'Перший старт';          I = 0xE7C1; K = @(); Setup = $true; G = 'ПОЧАТОК' },
-        @{ T = 'Усі твіки';             I = 0xE71D; K = @(); G = 'УСЕ РАЗОМ'; Line = $true },
-        @{ T = 'Ігри'; I = 0xE7FC; K = 'GM_MODE', 'GM_HAGS', 'GM_WINDOW', 'GAMEBAR'; G = 'ОПТИМІЗАЦІЯ' },
-        @{ T = 'Кіберспорт'; I = 0xE945; K = 'ES_RESP', 'ES_MPO', 'ES_PAGING', 'ES_MEMCOMP'; Sub = $true },
+        @{ T = 'Ігри'; I = 0xE7FC; K = 'GM_MODE', 'GM_HAGS', 'GM_WINDOW', 'GAMEBAR', 'ES_RESP', 'ES_MPO', 'ES_PAGING', 'ES_MEMCOMP'; G = 'ОПТИМІЗАЦІЯ' },
         @{ T = 'Продуктивність'; I = 0xEC4A; K = 'FASTBOOT', 'HIBER', 'POWERPLAN', 'BG', 'EDGE', 'SERV', 'INDEX', 'FAST', 'STARTUP' },
-        @{ T = 'Система Windows'; I = 0xE771; K = 'VISUAL', 'STARTCLEAN', 'UI_ADS', 'UI_WIDGETS', 'UI_COPILOT', 'CTX', 'QL_ENDTASK', 'QL_NUMLOCK', 'XT_DELAY', 'XT_STICKY', 'XT_DRAG', 'XT_HOVER', 'EX_HIDDEN', 'EX_EXT', 'EX_THISPC', 'FOLDERS', 'RECENT', 'NOUPDATE', 'DRV', 'MAINT', 'DV_BITLOCKER', 'DV_WPBT', 'DV_META', 'DV_LONGPATH', 'COREISO' },
+        @{ T = 'Система Windows'; I = 0xE771; K = 'VISUAL', 'STARTCLEAN', 'UI_ADS', 'UI_WIDGETS', 'UI_COPILOT', 'CTX', 'QL_ENDTASK', 'QL_NUMLOCK', 'XT_DELAY', 'XT_STICKY', 'XT_DRAG', 'XT_HOVER', 'EX_HIDDEN', 'EX_EXT', 'EX_THISPC', 'FOLDERS', 'RECENT', 'NOUPDATE', 'DRV', 'MAINT', 'DV_BITLOCKER', 'DV_WPBT', 'DV_META', 'DV_LONGPATH', 'COREISO', 'APPS', 'ONEDRIVE' },
         @{ T = 'Приватність і мережа'; I = 0xE72E; K = 'PR_ADID', 'PR_HISTORY', 'PR_RECALL', 'AI_CLICK', 'AI_NOTEPAD', 'AI_PAINT', 'AI_EDGE', 'STORESEARCH', 'PHONE', 'HD_RDP', 'HD_ASSIST', 'HD_SMB1', 'HD_FIREWALL', 'DELIVERY', 'DNSFLUSH', 'NETTEST' },
         @{ T = 'Диски та обслуговування'; I = 0xE90F; K = 'CLEAN', 'CLEANPLUS', 'TRIM', 'RSTORAGE', 'FS', 'SYSREPAIR', 'PCREPORT', 'RP' },
         @{ T = 'Встановлення'; I = 0xE896; K = @(); G = 'ПРОГРАМИ'; Page = 'apps' },
-        @{ T = 'Видалення'; I = 0xE74D; K = 'APPS', 'ONEDRIVE'; Page = 'remove' }
+        @{ T = 'Видалення'; I = 0xE74D; K = @(); Page = 'remove' }
     )
-    $categories[1].K = @($categories | ForEach-Object { $_.K })
+    $allKeys = @($categories | ForEach-Object { $_.K })
 
     function New-Text([string]$Text, [string]$Color, [double]$Size = 15) {
         $t = New-Object Windows.Controls.TextBlock
@@ -171,11 +170,45 @@ function Show-Gui {
         return $t
     }
 
+    # секції всередині категорій; кожна згортається
+    $sections = @(
+        @{ T = 'Ігрові функції Windows'; K = 'GM_MODE', 'GM_HAGS', 'GM_WINDOW', 'GAMEBAR' },
+        @{ T = 'Тонке налаштування затримок'; K = 'ES_RESP', 'ES_MPO', 'ES_PAGING', 'ES_MEMCOMP' },
+        @{ T = 'Живлення та запуск'; K = 'FASTBOOT', 'HIBER', 'POWERPLAN', 'STARTUP' },
+        @{ T = 'Фонові процеси та служби'; K = 'BG', 'EDGE', 'SERV', 'INDEX' },
+        @{ T = 'Відгук системи'; K = 'FAST' },
+        @{ T = 'Зовнішній вигляд і Пуск'; K = 'VISUAL', 'STARTCLEAN', 'UI_ADS', 'UI_WIDGETS', 'UI_COPILOT', 'CTX' },
+        @{ T = 'Провідник'; K = 'EX_HIDDEN', 'EX_EXT', 'EX_THISPC', 'FOLDERS', 'RECENT' },
+        @{ T = 'Щоденні зручності'; K = 'QL_ENDTASK', 'QL_NUMLOCK', 'XT_DELAY', 'XT_STICKY', 'XT_DRAG', 'XT_HOVER' },
+        @{ T = 'Оновлення та драйвери'; K = 'NOUPDATE', 'DRV', 'MAINT' },
+        @{ T = 'Пристрій і захист ядра'; K = 'DV_BITLOCKER', 'DV_WPBT', 'DV_META', 'DV_LONGPATH', 'COREISO' },
+        @{ T = 'Приватність'; K = 'PR_ADID', 'PR_HISTORY', 'PR_RECALL', 'STORESEARCH', 'PHONE' },
+        @{ T = 'Функції ШІ'; K = 'AI_CLICK', 'AI_NOTEPAD', 'AI_PAINT', 'AI_EDGE' },
+        @{ T = 'Захист підключень'; K = 'HD_RDP', 'HD_ASSIST', 'HD_SMB1', 'HD_FIREWALL' },
+        @{ T = 'Мережа'; K = 'DELIVERY', 'DNSFLUSH', 'NETTEST' },
+        @{ T = 'Очищення'; K = 'CLEAN', 'CLEANPLUS' },
+        @{ T = 'Диски та сховище'; K = 'TRIM', 'RSTORAGE', 'FS' },
+        @{ T = 'Відновлення та звіти'; K = 'RP', 'SYSREPAIR', 'PCREPORT' },
+        @{ T = 'Вбудовані програми та OneDrive'; K = 'APPS', 'ONEDRIVE' }
+    )
+    if (-not $script:Folded) { $script:Folded = @{} }
+    $grids = @{}
+    foreach ($sec in $sections) {
+        $sec.Head = New-Object Windows.Controls.Button
+        $sec.Head.HorizontalAlignment = 'Left'; $sec.Head.Margin = '0,4,0,10'; $sec.Head.Tag = $sec.T
+        $sec.Head.Add_Click({ $script:Folded[$this.Tag] = -not $script:Folded[$this.Tag]; & $showSections })
+        $sec.Grid = New-Object Windows.Controls.Primitives.UniformGrid
+        $sec.Grid.Columns = 2
+        foreach ($k in $sec.K) { $grids[$k] = $sec.Grid }
+        [void]$ui.Sections.Children.Add($sec.Head)
+        [void]$ui.Sections.Children.Add($sec.Grid)
+    }
+
     # cards
     $boxes = @{}
     $applied = @{}; $pills = @{}
     $revertable = @(Get-RevertableKeys)
-    foreach ($key in $categories[1].K) {
+    foreach ($key in $allKeys) {
         $item = $Items | Where-Object { $_.K -eq $key }
         $done = ($key -notin 'RP', 'CLEAN') -and (Test-Applied $key)
         $panel = New-Object Windows.Controls.StackPanel
@@ -212,14 +245,13 @@ function Show-Gui {
         $cb.Uid = $key
         if ($done) { $applied[$key] = $true; $pills[$key] = $pill }
         $boxes[$key] = $cb
-        [void]$ui.Cards.Children.Add($cb)
+        [void]$grids[$key].Children.Add($cb)
     }
 
     # sidebar
     $navs = @()
     $box = $ui.Nav
-    $sub = $null
-    if (-not $script:NavOpen) { $script:NavOpen = @{ 'Ігри' = $false } }
+    if (-not $script:NavOpen) { $script:NavOpen = @{} }
     # кнопка, що згортає та розгортає панель; стан зберігається між відкриттями вікна
     function New-Fold([string]$Id, [string]$Title, $Panel) {
         $b = New-Object Windows.Controls.Button
@@ -265,20 +297,7 @@ function Show-Gui {
             [void]$ui.Nav.Children.Add($h)
             [void]$ui.Nav.Children.Add($box)
         }
-        if ($cat.Sub) {
-            $rb.Margin = '22,0,0,4'
-            [void]$sub.Children.Add($rb)
-        } elseif ($categories[$navs.Count].Sub) {
-            $sub = New-Object Windows.Controls.StackPanel
-            $dock = New-Object Windows.Controls.DockPanel
-            $arrow = New-Fold $cat.T '' $sub
-            $arrow.FontSize = 16
-            [Windows.Controls.DockPanel]::SetDock($arrow, 'Right')
-            [void]$dock.Children.Add($arrow)
-            [void]$dock.Children.Add($rb)
-            [void]$box.Children.Add($dock)
-            [void]$box.Children.Add($sub)
-        } else { [void]$box.Children.Add($rb) }
+        [void]$box.Children.Add($rb)
         if ($cat.Line) {
             $line = New-Object Windows.Controls.Border
             $line.Height = 1; $line.Margin = '12,8,12,0'; $line.Background = $brush.ConvertFromString('#2F7A4A')
@@ -360,8 +379,19 @@ function Show-Gui {
     $all.Add_Click({ & $runSetup @($SetupSteps | ForEach-Object { $_.K }) 'усі кроки першого старту' })
     [void]$ui.SetupPanel.Children.Add($all)
 
-    Initialize-AppPages $win $ui.AppsPanel $ui.RemovePanel
+    $script:PagesReady = $false
     $script:GuiCat = $categories[1]
+    # порожні секції ховаються; під час пошуку всі розкриті
+    $showSections = {
+        $q = $ui.Search.Text.Trim()
+        foreach ($sec in $sections) {
+            $any = @($sec.K | Where-Object { $boxes[$_].Visibility -eq 'Visible' }).Count
+            $open = $q -or -not $script:Folded[$sec.T]
+            $sec.Head.Content = "$(if ($open) { '▾' } else { '▸' }) $($sec.T)"
+            $sec.Head.Visibility = if ($any) { 'Visible' } else { 'Collapsed' }
+            $sec.Grid.Visibility = if ($any -and $open) { 'Visible' } else { 'Collapsed' }
+        }
+    }
     $filter = {
         $q = $ui.Search.Text.Trim()
         $shown = 0
@@ -383,11 +413,16 @@ function Show-Gui {
             $ui[$name].Visibility = if ($onSetup) { 'Collapsed' } else { 'Visible' }
         }
         $page = [string]$script:GuiCat.Page
+        if ($page -and -not $script:PagesReady) {
+            $script:PagesReady = $true
+            Initialize-AppPages $win $ui.AppsPanel $ui.RemovePanel
+        }
         $ui.AppsPanel.Visibility = if ($page -eq 'apps') { 'Visible' } else { 'Collapsed' }
         $ui.RemovePanel.Visibility = if ($page -eq 'remove') { 'Visible' } else { 'Collapsed' }
         $ui.Toolbar.Visibility = if ($page) { 'Collapsed' } else { 'Visible' }
         if ($page) { $ui.Empty.Visibility = 'Collapsed' }
         foreach ($name in 'BtnApply', 'Warn') { if ($page -and -not $script:GuiCat.K.Count) { $ui[$name].Visibility = 'Collapsed' } }
+        & $showSections
         $ui.Scroll.ScrollToTop()
     }
     $refresh = {
@@ -421,7 +456,7 @@ function Show-Gui {
     $ui.BtnHide.Add_Click({ $script:HideDone = -not $script:HideDone; & $refresh; & $filter })
     $ui.Search.Add_TextChanged($filter)
     $ui.BtnAuto.Add_Click({ foreach ($i in $Items) { if (-not $applied[$i.K]) { $boxes[$i.K].IsChecked = ($i.D -eq 1) } } })
-    $ui.BtnCat.Add_Click({ foreach ($key in $script:GuiCat.K) { if (-not $applied[$key]) { $boxes[$key].IsChecked = $true } } })
+    $ui.BtnCat.Add_Click({ foreach ($key in $script:GuiCat.K) { if (-not $applied[$key] -and ($key -notlike 'ES_*' -or $script:GuiCat.T -ne 'Ігри')) { $boxes[$key].IsChecked = $true } } })
     $win.Add_KeyDown({ if ($_.Key -eq 'F' -and [Windows.Input.Keyboard]::Modifiers -eq 'Control') { $ui.Search.Focus() | Out-Null } })
     $ui.BtnSaveProfile.Add_Click({
         try {
@@ -484,6 +519,23 @@ function Show-Gui {
             [void][WinGeHi.Dwm]::DwmSetWindowAttribute($h, 20, [ref]$on, 4)
         } catch { }
     })
+    # власний значок замість значка PowerShell: вікно, панель завдань і консоль
+    try {
+        $iconFile = Join-Path $Root 'App\Assets\WinGeHi.ico'
+        if (-not ('WinGeHi.Shell' -as [type])) {
+            Add-Type -Namespace WinGeHi -Name Shell -MemberDefinition @'
+[System.Runtime.InteropServices.DllImport("shell32.dll")] public static extern int SetCurrentProcessExplicitAppUserModelID([System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPWStr)] string id);
+[System.Runtime.InteropServices.DllImport("kernel32.dll")] public static extern System.IntPtr GetConsoleWindow();
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern System.IntPtr SendMessage(System.IntPtr h, int m, System.IntPtr w, System.IntPtr l);
+'@
+        }
+        [void][WinGeHi.Shell]::SetCurrentProcessExplicitAppUserModelID('GeHixgod.WinGeHi')
+        $win.Icon = [Windows.Media.Imaging.BitmapFrame]::Create([uri]$iconFile)
+        Add-Type -AssemblyName System.Drawing
+        if (-not $script:ConsoleIcons) { $script:ConsoleIcons = @((New-Object Drawing.Icon($iconFile, 16, 16)), (New-Object Drawing.Icon($iconFile, 32, 32))) }
+        foreach ($n in 0, 1) { [void][WinGeHi.Shell]::SendMessage([WinGeHi.Shell]::GetConsoleWindow(), 0x80, [IntPtr]$n, $script:ConsoleIcons[$n].Handle) }
+    } catch { }
+    Write-Host ('Вікно готове за {0:N1} с' -f $timer.Elapsed.TotalSeconds) -ForegroundColor DarkGray
     [void]$win.ShowDialog()
     return $script:GuiAction
 }

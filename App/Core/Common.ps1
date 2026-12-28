@@ -95,13 +95,15 @@ function Act([bool]$Needed, [scriptblock]$Do) {
 function Begin-Group { $script:Skipped = 0 }
 function End-Group { if ($script:Skipped -gt 0) { Log (Tr 'skipInfo' $script:Skipped) 'DarkGray' } }
 
-function Get-RecallState {
-    try {
-        $f = Get-WindowsOptionalFeature -Online -FeatureName Recall -ErrorAction Stop
-        if ($f) { return [string]$f.State }
-        return 'NotPresent'
-    } catch { return 'NotPresent' }
+# CIM набагато швидший за Get-WindowsOptionalFeature (DISM)
+function Get-FeatureState([string]$Name) {
+    $f = Get-CimInstance Win32_OptionalFeature -Filter "Name='$Name'" -ErrorAction SilentlyContinue
+    if ($f.InstallState -eq 1) { return 'Enabled' }
+    if ($f.InstallState -eq 2) { return 'Disabled' }
+    return 'NotPresent'
 }
+
+function Get-RecallState { Get-FeatureState 'Recall' }
 
 function Get-OneDriveSetup {
     foreach ($p in "$env:SystemRoot\System32\OneDriveSetup.exe", "$env:SystemRoot\SysWOW64\OneDriveSetup.exe") {

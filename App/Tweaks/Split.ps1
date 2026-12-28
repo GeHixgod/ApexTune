@@ -22,8 +22,8 @@ P GAMES GM_WINDOW 'DirectXUser' 'Оптимізація віконних іго�
 P HARD HD_RDP 'fDenyTS' 'Вимкнути віддалений робочий стіл' 'Забороняє вхідні RDP-підключення.' 'Так, якщо не підключаєтеся до цього ПК віддалено.' { Set-Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server' 'fDenyTSConnections' 1 }
 P HARD HD_ASSIST 'fAllowToGetHelp' 'Вимкнути віддалену допомогу' 'Забороняє запрошення Remote Assistance.' 'Так, якщо вам так не допомагають.' { Set-Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\Remote Assistance' 'fAllowToGetHelp' 0 }
 P HARD HD_SMB1 'smb1' 'Вимкнути SMBv1' 'Вимикає застарілий небезпечний протокол обміну файлами.' 'Так, крім дуже старих NAS чи принтерів.' {
-    $f = Get-WindowsOptionalFeature -Online -FeatureName SMB1Protocol -ErrorAction SilentlyContinue
-    Act ([bool]($f -and $f.State -eq 'Enabled')) { Disable-WindowsOptionalFeature -Online -FeatureName SMB1Protocol -NoRestart -ErrorAction Stop | Out-Null; Add-Undo 'action' 'smb1_on' }
+    $smb1 = Get-FeatureState 'SMB1Protocol'
+    Act ($smb1 -eq 'Enabled') { Disable-WindowsOptionalFeature -Online -FeatureName SMB1Protocol -NoRestart -ErrorAction Stop | Out-Null; Add-Undo 'action' 'smb1_on' }
     Act ([bool](Get-SmbServerConfiguration -ErrorAction SilentlyContinue).EnableSMB1Protocol) { Set-SmbServerConfiguration -EnableSMB1Protocol $false -Force -ErrorAction Stop; Add-Undo 'action' 'smb1srv_on' }
 }
 P HARD HD_FIREWALL 'firewall' 'Увімкнути брандмауер' 'Вмикає всі профілі та блокує непрошені вхідні підключення.' 'Так.' {

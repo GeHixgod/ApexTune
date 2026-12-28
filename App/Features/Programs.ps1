@@ -118,7 +118,7 @@ function Uninstall-App($App) {
 function Initialize-AppPages($Window, $AppsPanel, $RemovePanel) {
     $script:Win = $Window
     $script:AppBoxes = @()
-    $script:IconCache = @{}
+    if (-not $script:IconCache) { $script:IconCache = @{} }
     Add-Type -AssemblyName System.Drawing
     $script:Shell = New-Object -ComObject WScript.Shell
     $script:Links = @(Get-ChildItem -Path "$env:ProgramData\Microsoft\Windows\Start Menu", "$env:APPDATA\Microsoft\Windows\Start Menu" -Filter *.lnk -File -Recurse -ErrorAction SilentlyContinue)
@@ -159,7 +159,7 @@ function Initialize-AppPages($Window, $AppsPanel, $RemovePanel) {
     $script:FindBox = New-Object Windows.Controls.TextBox
     $script:FindBox.Padding = '10,8'; $script:FindBox.Margin = '0,0,0,8'
     $script:List = New-Object Windows.Controls.ListBox
-    $script:List.Height = 420; $script:List.Background = 'Transparent'; $script:List.HorizontalContentAlignment = 'Stretch'
+    $script:List.Height = 520; $script:List.Background = 'Transparent'; $script:List.HorizontalContentAlignment = 'Stretch'
     $script:Installed = @(Get-InstalledApps)
     $script:FillList = {
         $q = $script:FindBox.Text.Trim()

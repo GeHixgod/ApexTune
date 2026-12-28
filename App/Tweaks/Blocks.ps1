@@ -61,8 +61,8 @@ $Blocks = @{
     'HARD' = {
         Set-Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server' 'fDenyTSConnections' 1
         Set-Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\Remote Assistance' 'fAllowToGetHelp' 0
-        $f = Get-WindowsOptionalFeature -Online -FeatureName SMB1Protocol -ErrorAction SilentlyContinue
-        Act ([bool]($f -and $f.State -eq 'Enabled')) {
+        $smb1 = Get-FeatureState 'SMB1Protocol'
+        Act ($smb1 -eq 'Enabled') {
             Disable-WindowsOptionalFeature -Online -FeatureName SMB1Protocol -NoRestart -ErrorAction Stop | Out-Null
             Add-Undo 'action' 'smb1_on'
         }
@@ -311,6 +311,10 @@ $Blocks = @{
     }
 
     'RSTORAGE' = {
+        if ($script:Scan) {
+            $v = Get-RegValue 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\ReserveManager' 'ShippedWithReserves'
+            if ($null -ne $v) { Act ($v -eq 1) {}; return }
+        }
         $st = Get-WindowsReservedStorageState -ErrorAction SilentlyContinue
         Act ([bool]($st -and [string]$st.ReservedStorageState -eq 'Enabled')) {
             Set-WindowsReservedStorageState -State Disabled -ErrorAction Stop | Out-Null
@@ -355,6 +359,13 @@ $Blocks = @{
                  'MicrosoftCorporationII.MicrosoftFamily', 'Microsoft.People', 'Microsoft.ZuneVideo',
                  'Microsoft.WindowsMaps', 'Microsoft.MixedReality.Portal'
         $found = @(Get-AppxPackage -AllUsers -ErrorAction SilentlyContinue | Where-Object { $names -contains $_.Name })
+        # під час перевірки читаємо реєстр замість повільного DISM
+        if ($script:Scan) {
+            $staged = @(Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Appx\AppxAllUserStore\Applications' -ErrorAction SilentlyContinue |
+                Where-Object { $names -contains ($_.PSChildName -split '_')[0] })
+            Act (($found.Count + $staged.Count) -gt 0) {}
+            return
+        }
         $prov  = @(Get-AppxProvisionedPackage -Online -ErrorAction SilentlyContinue | Where-Object { $names -contains $_.DisplayName })
         Act (($found.Count + $prov.Count) -gt 0) {
             $list = @($found.Name) + @($prov.DisplayName) | Where-Object { $_ } | Sort-Object -Unique

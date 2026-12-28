@@ -1,4 +1,9 @@
 ﻿function Get-SystemSummary {
+    if (-not $script:SummaryCache) { $script:SummaryCache = Read-SystemSummary }
+    return $script:SummaryCache
+}
+
+function Read-SystemSummary {
     try {
         $cpu = (Get-CimInstance Win32_Processor -ErrorAction Stop | Select-Object -First 1).Name
         $ram = [math]::Round((Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).TotalPhysicalMemory / 1GB)
@@ -25,6 +30,11 @@ $SetupSteps = @(
 
 # Hardware detection: works on a clean Windows without vendor drivers (PCI vendor IDs)
 function Get-Hardware {
+    if (-not $script:HardwareCache) { $script:HardwareCache = Read-Hardware }
+    return $script:HardwareCache
+}
+
+function Read-Hardware {
     $hw = @{ Cpu = ''; Gpu = @(); Board = '' }
     try {
         $m = (Get-CimInstance Win32_Processor -ErrorAction Stop | Select-Object -First 1).Manufacturer
