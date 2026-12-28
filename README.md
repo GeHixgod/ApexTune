@@ -27,4 +27,4 @@ irm https://raw.githubusercontent.com/GeHixgod/WinGeHi/main/get.ps1 | iex
 
 - `App` — код: `Core`, `Tweaks`, `Features`, `UI`; список програм у `App/Catalog/apps.csv`.
 - `Data` — створюється під час запуску: `Backups`, `Logs`, `Reports`.
-- `Setup` — інсталятори для першого старту. `Docs` — план релізів.
+- `Setup` — інсталятори для першого старту.

@@ -24,15 +24,45 @@ function Get-WebIcon($App) {
     try { New-Object Windows.Media.Imaging.BitmapImage ([uri]"https://www.google.com/s2/favicons?sz=64&domain=$(([uri]$App.Url).Host)") } catch { $null }
 }
 
+# Можливі файли зі значком, від найточнішого до загального
+function Get-IconPaths($App) {
+    ([string]$App.DisplayIcon -replace ',\s*-?\d+\s*$', '').Trim(' "')
+    if ($App.WindowsInstaller -eq 1) {
+        try {
+            $wi = New-Object -ComObject WindowsInstaller.Installer
+            $wi.GetType().InvokeMember('ProductInfo', 'GetProperty', $null, $wi, @($App.PSChildName, 'ProductIcon'))
+        } catch { }
+    }
+    # ярлик у меню Пуск з такою самою назвою
+    foreach ($link in $script:Links | Where-Object { $App.DisplayName -eq $_.BaseName -or $App.DisplayName -like "$($_.BaseName) *" }) {
+        try {
+            $s = $script:Shell.CreateShortcut($link.FullName)
+            ($s.IconLocation -replace ',\s*-?\d+\s*$', '')
+            $s.TargetPath
+        } catch { }
+    }
+    if ($App.InstallLocation) {
+        Get-ChildItem -LiteralPath ([string]$App.InstallLocation).Trim(' "') -Filter *.exe -File -Recurse -Depth 1 -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -notmatch 'unins|setup|update|crash|helper' } | Select-Object -First 1 -ExpandProperty FullName
+    }
+    if ([string]$App.UninstallString -match '^"?([^"]+?\.exe)' -and $Matches[1] -notmatch 'msiexec|rundll32|unins|update') { $Matches[1] }
+    # у програми немає власного значка (наприклад, Visual C++): значок інсталятора Windows
+    "$env:SystemRoot\System32\msiexec.exe"
+}
+
 function Get-LocalIcon($App) {
-    try {
-        $path = [Environment]::ExpandEnvironmentVariables(([string]$App.DisplayIcon -replace ',\s*-?\d+$', '').Trim(' "'))
-        # мережеві шляхи пропускаємо
-        if (-not $path -or $path.StartsWith('\\') -or -not (Test-Path -LiteralPath $path -PathType Leaf)) { return $null }
-        $icon = [Drawing.Icon]::ExtractAssociatedIcon($path)
-        [Windows.Interop.Imaging]::CreateBitmapSourceFromHIcon($icon.Handle, [Windows.Int32Rect]::Empty, [Windows.Media.Imaging.BitmapSizeOptions]::FromEmptyOptions())
-        $icon.Dispose()
-    } catch { $null }
+    foreach ($raw in Get-IconPaths $App) {
+        try {
+            $path = [Environment]::ExpandEnvironmentVariables([string]$raw).Trim(' "')
+            # мережеві шляхи пропускаємо; .dll дає порожній значок файлу
+            if (-not $path -or $path.StartsWith('\\') -or $path -match '\.dll$' -or -not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
+            $icon = if ($path -match '\.exe$') { [Drawing.Icon]::ExtractAssociatedIcon($path) } else { New-Object Drawing.Icon($path, 32, 32) }
+            $image = [Windows.Interop.Imaging]::CreateBitmapSourceFromHIcon($icon.Handle, [Windows.Int32Rect]::Empty, [Windows.Media.Imaging.BitmapSizeOptions]::FromEmptyOptions())
+            $icon.Dispose()
+            return $image
+        } catch { }
+    }
+    return $null
 }
 
 # explorer.exe відкриває сайт без прав адміністратора
@@ -90,6 +120,8 @@ function Initialize-AppPages($Window, $AppsPanel, $RemovePanel) {
     $script:AppBoxes = @()
     $script:IconCache = @{}
     Add-Type -AssemblyName System.Drawing
+    $script:Shell = New-Object -ComObject WScript.Shell
+    $script:Links = @(Get-ChildItem -Path "$env:ProgramData\Microsoft\Windows\Start Menu", "$env:APPDATA\Microsoft\Windows\Start Menu" -Filter *.lnk -File -Recurse -ErrorAction SilentlyContinue)
     $note = New-Object Windows.Controls.TextBlock
     $note.Text = if (Get-Command winget.exe -ErrorAction SilentlyContinue) { 'Встановлення через winget. Позначаючи програми, ви приймаєте їхні ліцензії та умови джерела winget.' } else { 'winget не знайдено: замість встановлення відкриються офіційні сайти.' }
     $note.TextWrapping = 'Wrap'; $note.Margin = '0,0,0,10'
