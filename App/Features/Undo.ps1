@@ -80,10 +80,12 @@ function Get-RevertableKeys {
 
 # Undo only the chosen tweaks: newest changes first, so the oldest value wins
 function Invoke-Revert([string[]]$Keys) {
+    $script:LogPath = Join-Path $LogDir "WinGeHi_revert_$(Get-Date -Format 'yyyyMMdd_HHmmss').txt"
     foreach ($journal in @(Get-UndoJournals)) {
         $rows = @(Import-Csv -LiteralPath $journal -Encoding UTF8)
         $done = @()
         for ($n = $rows.Count - 1; $n -ge 0; $n--) {
+            if (-not (Wait-JobControl)) { break }
             $r = $rows[$n]
             if (-not $r.Item -or (Get-ItemKey $r) -notin $Keys) { continue }
             try { Invoke-UndoRow $r; $done += $n }
@@ -103,46 +105,45 @@ function Invoke-Revert([string[]]$Keys) {
 # ---------------------------------------------------------------------
 #  ВІДНОВЛЕННЯ (ВІДКАТ)
 # ---------------------------------------------------------------------
-function Invoke-Restore {
+function Invoke-Restore([string]$Folder) {
     $script:RunDone = $false
+    $script:LogPath = Join-Path $LogDir "WinGeHi_restore_$(Get-Date -Format 'yyyyMMdd_HHmmss').txt"
     $folders = @(Get-ChildItem -Path $SearchDirs -Directory -Filter 'Backup_*' -ErrorAction SilentlyContinue |
                  Where-Object { Test-Path (Join-Path $_.FullName 'undo.csv') } |
                  Sort-Object Name -Descending)
     if ($folders.Count -eq 0) {
-        Write-Host (Tr 'noBackups' ($SearchDirs -join ', ')) -ForegroundColor Red
-        Read-Host (Tr 'pressEnter') | Out-Null
+        Log (Tr 'noBackups' ($SearchDirs -join ', ')) 'Red'
         return
     }
 
-    Write-Host (Tr 'avail') -ForegroundColor Yellow
-    for ($k = 0; $k -lt $folders.Count; $k++) { Write-Host ("  [{0}] {1}" -f ($k + 1), $folders[$k].FullName) }
+    # з вікна програми копію вже вибрано: у фоновому процесі нічого не питаємо
+    if ($Folder) { $Dir = $Folder }
+    else {
+    Log (Tr 'avail') 'Yellow'
+    for ($k = 0; $k -lt $folders.Count; $k++) { Log ("  [{0}] {1}" -f ($k + 1), $folders[$k].FullName) }
     $sel = Read-Host (Tr 'whichUndo')
     $idx = 0
     if ($sel -match '^\d+$' -and [int]$sel -ge 1 -and [int]$sel -le $folders.Count) { $idx = [int]$sel - 1 }
     $Dir = $folders[$idx].FullName
+    }
 
     $rows = @(Import-Csv -Path (Join-Path $Dir 'undo.csv') -Encoding UTF8)
     [array]::Reverse($rows)
-    Write-Host (Tr 'undoing' $rows.Count $Dir) -ForegroundColor Cyan
-
+    Log (Tr 'undoing' $rows.Count $Dir) 'Cyan'
+    $total = $rows.Count; $done = 0
     foreach ($r in $rows) {
+        if (-not (Wait-JobControl)) { break }
+        $label = if ($r.Item) { Tr "q_$($r.Item)" } else { "$($r.Type): $($r.Target)" }
+        [Console]::Out.WriteLine("##P|$done|$total|RUN|$label"); [Console]::Out.Flush()
         try { Invoke-UndoRow $r }
-        catch { Write-Host (Tr 'uWarn' $r.Type $r.Target $r.Name ($_.Exception.Message)) -ForegroundColor DarkYellow }
+        catch { Log (Tr 'uWarn' $r.Type $r.Target $r.Name ($_.Exception.Message)) 'DarkYellow' }
+        $done++
+        [Console]::Out.WriteLine("##P|$done|$total|DONE|$label"); [Console]::Out.Flush()
     }
 
-    Write-Host ""
-    Write-Host (Tr 'undoDone') -ForegroundColor Green
-    Write-Host (Tr 'undoNot') -ForegroundColor Yellow
-    Write-Host (Tr 'undoFiles' $Dir) -ForegroundColor Yellow
+    Log (Tr 'undoDone') 'Green'
+    Log (Tr 'undoNot') 'Gray'
+    Log (Tr 'undoFiles' $Dir) 'Gray'
     $script:RunDone = $true
-}
-
-function Ask-Finish {
-    Write-Host ""
-    Write-Host (Tr 'finishQ') -ForegroundColor Yellow
-    Write-Host (Tr 'finish1')
-    Write-Host (Tr 'finish2')
-    do { $c = Read-Host (Tr 'choice' '1-2') } until ($c -in '1', '2')
-    return ($c -eq '1')
 }
 

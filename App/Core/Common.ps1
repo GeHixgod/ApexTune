@@ -3,7 +3,12 @@
     return ($a -match '^[YyТт]')
 }
 
-function Info([string]$m, [string]$c = 'Gray') { Write-Host $m -ForegroundColor $c }
+function Info([string]$m, [string]$c = 'Gray') {
+    if ($script:Ctl) {
+        $kind = switch -Regex ($c) { 'Green' { 'success'; break } 'Red' { 'error'; break } 'Yellow' { 'warning'; break } 'Cyan' { 'step'; break } 'DarkYellow' { 'warning'; break } default { 'info' } }
+        [Console]::Out.WriteLine("##L|$kind|$m"); [Console]::Out.Flush()
+    } else { Write-Host $m -ForegroundColor $c }
+}
 
 $cv = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction SilentlyContinue
 $script:WinBuild = [int]$cv.CurrentBuildNumber
@@ -13,7 +18,18 @@ $script:WinLabel = "$($cv.DisplayVersion) (build $($cv.CurrentBuildNumber).$($cv
 #  Допоміжні функції
 # ---------------------------------------------------------------------
 function Log([string]$Msg, [string]$Color = 'Gray') {
-    Write-Host $Msg -ForegroundColor $Color
+    if ($script:Ctl) {
+        $kind = switch -Regex ($Color) {
+            'Green' { 'success'; break }
+            'Red' { 'error'; break }
+            'Yellow' { 'warning'; break }
+            'Cyan' { 'step'; break }
+            'DarkYellow' { 'warning'; break }
+            default { 'info' }
+        }
+        [Console]::Out.WriteLine("##L|$kind|$Msg")
+        [Console]::Out.Flush()
+    } else { Write-Host $Msg -ForegroundColor $Color }
     if ($script:LogPath) {
         Add-Content -Path $script:LogPath -Value ("[{0}] {1}" -f (Get-Date -Format 'HH:mm:ss'), $Msg) -Encoding UTF8
     }
@@ -49,6 +65,7 @@ function Set-Reg {
         if ($script:Scan) { $script:Pending++; return }
         if (-not $exists) { New-Item -Path $Path -Force | Out-Null }
         if (-not $NoUndo) { Add-Undo 'reg' $Path $Name $Kind $old }
+        Log "reg: $Path\$Name = $Value"
         Set-ItemProperty -LiteralPath $Path -Name $Name -Value $Value -Type $Kind -ErrorAction Stop
     } catch {
         Log (Tr 'warnReg' $Path $Name ($_.Exception.Message)) 'DarkYellow'
@@ -80,6 +97,7 @@ function Disable-Task([string]$Path, [string]$Name) {
         if (-not $t -or $t.State -eq 'Disabled') { $script:Skipped++; return }
         if ($script:Scan) { $script:Pending++; return }
         Add-Undo 'task' $Path $Name
+        Log "task: вимкнути $Path$Name"
         Disable-ScheduledTask -InputObject $t -ErrorAction Stop | Out-Null
     } catch {
         Log (Tr 'warnStep' ($_.Exception.Message)) 'DarkYellow'
@@ -131,3 +149,48 @@ function Set-AdsOff {
     }
 }
 
+
+# Фактичний стан HAGS від графічного драйвера (коли в реєстрі немає значення)
+function Test-HagsOn {
+    try {
+        if (-not ('WinGeHi.Hags' -as [type])) {
+            Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices;
+namespace WinGeHi { public static class Hags {
+  [StructLayout(LayoutKind.Sequential)] struct Info { public uint h; public uint lo; public int hi; public uint n; public int p; }
+  [StructLayout(LayoutKind.Sequential)] struct List { public uint n; public IntPtr a; }
+  [StructLayout(LayoutKind.Sequential)] struct Query { public uint h; public int type; public IntPtr data; public uint size; }
+  [DllImport("gdi32.dll")] static extern int D3DKMTEnumAdapters2(ref List l);
+  [DllImport("gdi32.dll")] static extern int D3DKMTQueryAdapterInfo(ref Query q);
+  public static bool On() {
+    var l = new List(); if (D3DKMTEnumAdapters2(ref l) != 0) return false;
+    int s = Marshal.SizeOf(typeof(Info)); l.a = Marshal.AllocHGlobal(s * (int)l.n); IntPtr d = Marshal.AllocHGlobal(4);
+    try {
+      if (D3DKMTEnumAdapters2(ref l) != 0) return false;
+      for (int i = 0; i < l.n; i++) {
+        var a = (Info)Marshal.PtrToStructure(IntPtr.Add(l.a, i * s), typeof(Info));
+        Marshal.WriteInt32(d, 0);
+        var q = new Query { h = a.h, type = 70, data = d, size = 4 };
+        if (D3DKMTQueryAdapterInfo(ref q) == 0 && (Marshal.ReadInt32(d) & 2) != 0) return true;
+      }
+      return false;
+    } finally { Marshal.FreeHGlobal(l.a); Marshal.FreeHGlobal(d); }
+  }
+}}
+'@
+        }
+        return [WinGeHi.Hags]::On()
+    } catch { return $false }
+}
+
+# Кооперативне керування фоновим завданням. Перевіряється лише між
+# системними кроками: активну системну команду примусово не перериваємо.
+function Wait-JobControl {
+    if (-not $script:Ctl) { return $true }
+    while ((Test-Path -LiteralPath "$($script:Ctl).pause") -and -not (Test-Path -LiteralPath "$($script:Ctl).cancel")) { Start-Sleep -Milliseconds 250 }
+    if (Test-Path -LiteralPath "$($script:Ctl).cancel") {
+        Log 'Скасування запитано. Поточний безпечний крок завершено; наступні кроки не запускатимуться.' 'Yellow'
+        return $false
+    }
+    return $true
+}

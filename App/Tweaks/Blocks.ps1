@@ -48,63 +48,12 @@ $Blocks = @{
         }
     }
 
-    'QOL' = {
-        Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced\TaskbarDeveloperSettings' 'TaskbarEndTask' 1
-        Set-Reg 'HKCU:\Control Panel\Keyboard' 'InitialKeyboardIndicators' '2' -Kind String
-        Set-Reg 'Registry::HKEY_USERS\.DEFAULT\Control Panel\Keyboard' 'InitialKeyboardIndicators' '2' -Kind String
-    }
-
     'DRV' = {
         Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate' 'ExcludeWUDriversInQualityUpdate' 1
     }
 
-    'HARD' = {
-        Set-Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server' 'fDenyTSConnections' 1
-        Set-Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\Remote Assistance' 'fAllowToGetHelp' 0
-        $smb1 = Get-FeatureState 'SMB1Protocol'
-        Act ($smb1 -eq 'Enabled') {
-            Disable-WindowsOptionalFeature -Online -FeatureName SMB1Protocol -NoRestart -ErrorAction Stop | Out-Null
-            Add-Undo 'action' 'smb1_on'
-        }
-        $smb = Get-SmbServerConfiguration -ErrorAction SilentlyContinue
-        Act ([bool]($smb -and $smb.EnableSMB1Protocol)) {
-            Set-SmbServerConfiguration -EnableSMB1Protocol $false -Force -ErrorAction Stop
-            Add-Undo 'action' 'smb1srv_on'
-        }
-        foreach ($p in @(Get-NetFirewallProfile -ErrorAction SilentlyContinue)) {
-            Act (([string]$p.Enabled -ne 'True') -or ([string]$p.DefaultInboundAction -ne 'Block')) {
-                $old = "$($p.Enabled),$($p.DefaultInboundAction)"
-                Set-NetFirewallProfile -Name $p.Name -Enabled True -DefaultInboundAction Block -ErrorAction Stop
-                Add-Undo 'action' 'firewall' $p.Name '' $old
-            }
-        }
-    }
-
     'FS' = {
         Set-Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' 'NtfsDisableLastAccessUpdate' 1
-    }
-
-    'EXPL' = {
-        $adv = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
-        Set-Reg $adv 'Hidden' 1
-        Set-Reg $adv 'HideFileExt' 0
-        Set-Reg $adv 'LaunchTo' 1
-    }
-
-    'ESPORTS' = {
-        Set-Reg 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile' 'SystemResponsiveness' 0
-        Set-Reg 'HKLM:\SOFTWARE\Microsoft\Windows\Dwm' 'OverlayTestMode' 5
-        $ram = [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB)
-        if ($ram -ge 16) {
-            Set-Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management' 'DisablePagingExecutive' 1
-            $mm = (Get-MMAgent -ErrorAction SilentlyContinue).MemoryCompression
-            Act ([bool]$mm) {
-                Disable-MMAgent -MemoryCompression -ErrorAction SilentlyContinue
-                Add-Undo 'action' 'mmagent_on'
-            }
-        } elseif (-not $script:Scan) {
-            Log (Tr 'ramSkip' $ram) 'DarkYellow'
-        }
     }
 
     'VISUAL' = {
@@ -134,14 +83,6 @@ $Blocks = @{
     }
 
     'INDEX' = { Disable-Svc 'WSearch' }
-
-    'UI' = {
-        Set-AdsOff
-        Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'Start_IrisRecommendations' 0
-        Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'ShowSyncProviderNotifications' 0
-        Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Dsh' 'AllowNewsAndInterests' 0
-        Set-Reg 'HKCU:\Software\Policies\Microsoft\Windows\WindowsCopilot' 'TurnOffWindowsCopilot' 1
-    }
 
     'MAINT' = {
         Set-Reg 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\Maintenance' 'MaintenanceDisabled' 1
@@ -204,22 +145,6 @@ $Blocks = @{
         Disable-Task '\Microsoft\Windows\Feedback\Siuf\' 'DmClientOnScenarioDownload'
     }
 
-    'PRIVACY' = {
-        Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo' 'Enabled' 0
-        Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\AdvertisingInfo' 'DisabledByGroupPolicy' 1
-        $sys = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System'
-        Set-Reg $sys 'EnableActivityFeed' 0
-        Set-Reg $sys 'PublishUserActivities' 0
-        Set-Reg $sys 'UploadUserActivities' 0
-        Act ([bool]$script:RecallOn) {
-            Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI' 'DisableAIDataAnalysis' 1
-            Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI' 'AllowRecallEnablement' 0
-            Disable-WindowsOptionalFeature -Online -FeatureName Recall -NoRestart -ErrorAction Stop | Out-Null
-            Add-Undo 'action' 'recall_on'
-            Log (Tr 'recallDis')
-        }
-    }
-
     'GAMEBAR' = {
         $gb = 'HKCU:\Software\Microsoft\GameBar'
         Set-Reg $gb 'UseNexusForGameBarEnabled' 0
@@ -251,33 +176,6 @@ $Blocks = @{
         Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CDP' 'CdpSessionUserAuthzPolicy' 0
     }
 
-    'AI' = {
-        foreach ($h in 'HKLM:\SOFTWARE', 'HKCU:\Software') { Set-Reg "$h\Policies\Microsoft\Windows\WindowsAI" 'DisableClickToDo' 1 }
-        Disable-Svc 'WSAIFabricSvc'
-        Set-Reg 'HKLM:\SOFTWARE\Policies\WindowsNotepad' 'DisableAIFeatures' 1
-        $paint = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Paint'
-        foreach ($n in 'DisableCocreator', 'DisableGenerativeFill', 'DisableImageCreator', 'DisableGenerativeErase', 'DisableRemoveBackground') { Set-Reg $paint $n 1 }
-        $edge = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'
-        foreach ($n in 'CopilotCDPPageContext', 'CopilotPageContext', 'HubsSidebarEnabled', 'ComposeInlineEnabled', 'EdgeHistoryAISearchEnabled', 'NewTabPageBingChatEnabled') { Set-Reg $edge $n 0 }
-        Set-Reg $edge 'GenAILocalFoundationalModelSettings' 1
-    }
-
-    'EXTRA' = {
-        $ser = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize'
-        Set-Reg $ser 'StartupDelayInMSec' 0
-        Set-Reg $ser 'WaitForIdleState' 0
-        Set-Reg 'HKCU:\Control Panel\Accessibility\StickyKeys' 'Flags' '506' -Kind String
-        Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CDP' 'DragTrayEnabled' 0
-        Set-Reg 'HKCU:\Control Panel\Mouse' 'MouseHoverTime' '100' -Kind String
-    }
-
-    'DEVICE' = {
-        Set-Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\BitLocker' 'PreventDeviceEncryption' 1
-        Set-Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' 'DisableWpbtExecution' 1
-        Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Device Metadata' 'PreventDeviceMetadataFromNetwork' 1
-        Set-Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' 'LongPathsEnabled' 1
-    }
-
     'DELIVERY' = {
         Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization' 'DODownloadMode' 0
     }
@@ -297,17 +195,6 @@ $Blocks = @{
             icacls.exe $db /deny '*S-1-1-0:F' | Out-Null
             if ($LASTEXITCODE -eq 0) { Add-Undo 'action' 'storesearch' $db }
         }
-    }
-
-    'GAMES' = {
-        Set-Reg 'HKCU:\Software\Microsoft\GameBar' 'AutoGameModeEnabled' 1
-        Set-Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers' 'HwSchMode' 2
-        $dx  = 'HKCU:\Software\Microsoft\DirectX\UserGpuPreferences'
-        $cur = [string](Get-RegValue $dx 'DirectXUserGlobalSettings')
-        if ($cur -notmatch 'SwapEffectUpgradeEnable=1;') {
-            $val = ($cur -replace 'SwapEffectUpgradeEnable=\d;', '') + 'SwapEffectUpgradeEnable=1;'
-            Set-Reg $dx 'DirectXUserGlobalSettings' $val -Kind String
-        } else { $script:Skipped++ }
     }
 
     'RSTORAGE' = {
@@ -483,8 +370,8 @@ $Blocks = @{
         $targetGuid = $null
         if ($plans -match '(?im)^.*([0-9a-fA-F-]{36}).*(Ultimate Performance|Максимальна продуктивність)') { $targetGuid = $Matches[1] }
         elseif ($plans -match '(?im)^.*([0-9a-fA-F-]{36}).*(High performance|Висока продуктивність)') { $targetGuid = $Matches[1] }
-        if (-not $targetGuid) { Log 'План високої продуктивності не знайдено; нічого не змінено.' 'DarkYellow' }
-        elseif ($activeGuid -and $activeGuid -ieq $targetGuid) { Log 'Вже активний план високої продуктивності.' 'DarkGray' }
+        if (-not $targetGuid) { if ($script:Scan) { $script:Pending++; return }; Log 'План високої продуктивності не знайдено; нічого не змінено.' 'DarkYellow' }
+        elseif ($activeGuid -and $activeGuid -ieq $targetGuid) { if (-not $script:Scan) { Log 'Вже активний план високої продуктивності.' 'DarkGray' } }
         else {
             Act ([bool]$activeGuid) {
                 powercfg.exe /setactive $targetGuid

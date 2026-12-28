@@ -5,8 +5,7 @@ function Show-Gui {
     $timer = [Diagnostics.Stopwatch]::StartNew()
     Add-Type -AssemblyName PresentationFramework
     Write-Host (Tr 'scanning') -ForegroundColor DarkGray
-    $script:RecallOn = ((Get-RecallState) -in 'Enabled', 'EnablePending')
-
+    
     [xml]$xaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -89,15 +88,24 @@ function Show-Gui {
   </Window.Resources>
 
   <Grid>
-    <Grid.ColumnDefinitions><ColumnDefinition Width="270"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-    <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+    <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
 
-    <Border Grid.RowSpan="2" Background="#12151B" Padding="14,20">
+    <Border x:Name="Side" Width="270" Visibility="Collapsed" Grid.RowSpan="3" Background="#12151B" Padding="14,20">
       <DockPanel>
-        <StackPanel DockPanel.Dock="Top" Margin="12,0,0,20">
-          <TextBlock Text="WinGeHi" FontSize="28" FontWeight="Bold"/>
-          <TextBlock x:Name="WinInfo" Foreground="#8B93A3" FontSize="13"/>
-        </StackPanel>
+        <Border DockPanel.Dock="Top" Background="#1A202A" BorderBrush="#2B3544" BorderThickness="1" CornerRadius="14" Padding="13" Margin="0,0,0,20">
+          <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="42"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <Border Width="38" Height="38" CornerRadius="11" Background="#1D5737" VerticalAlignment="Center">
+              <TextBlock Text="W" FontSize="24" FontWeight="Bold" Foreground="#8BE0A8" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <StackPanel Grid.Column="1" Margin="11,0,0,0" VerticalAlignment="Center">
+              <TextBlock Text="WinGeHi" FontSize="23" FontWeight="Bold"/>
+              <TextBlock Text="WINDOWS HELPER · 0.7" Foreground="#6EBA8B" FontSize="10" FontWeight="SemiBold"/>
+              <TextBlock x:Name="WinInfo" Foreground="#8B93A3" FontSize="12" TextWrapping="Wrap"/>
+            </StackPanel>
+          </Grid>
+        </Border>
         <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="Nav"/></ScrollViewer>
       </DockPanel>
     </Border>
@@ -123,17 +131,52 @@ function Show-Gui {
       <TextBlock DockPanel.Dock="Top" x:Name="PageTitle" FontSize="22" FontWeight="SemiBold" Margin="2,0,0,14"/>
       <ScrollViewer x:Name="Scroll" VerticalScrollBarVisibility="Auto">
         <StackPanel>
+          <WrapPanel x:Name="HomePanel"/>
           <StackPanel x:Name="UacPanel" Visibility="Collapsed" Margin="0,0,12,12"/>
           <StackPanel x:Name="SetupPanel" Visibility="Collapsed" Margin="0,0,12,12"/>
           <StackPanel x:Name="AppsPanel" Visibility="Collapsed" Margin="0,0,12,12"/>
           <StackPanel x:Name="RemovePanel" Visibility="Collapsed" Margin="0,0,12,12"/>
+          <StackPanel x:Name="SystemPanel" Visibility="Collapsed" Margin="0,0,12,12"/>
+          <StackPanel x:Name="ProfilesPanel" Visibility="Collapsed" Margin="0,0,12,12"/>
+          <StackPanel x:Name="SettingsPanel" Visibility="Collapsed" Margin="0,0,12,12"/>
+          <Grid x:Name="HistoryPanel" Visibility="Collapsed" Margin="0,0,12,12">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="300"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <Border Grid.Column="0" Background="#171A21" BorderBrush="#252A34" BorderThickness="1" CornerRadius="12" Padding="10" Margin="0,0,10,0">
+              <DockPanel>
+                <Button x:Name="HistoryRefresh" DockPanel.Dock="Top" Content="Оновити історію" Margin="0,0,0,8"/>
+                <ListBox x:Name="HistoryList" Background="Transparent" BorderThickness="0" Foreground="#ECEEF2"/>
+              </DockPanel>
+            </Border>
+            <Border Grid.Column="1" Background="#090C11" BorderBrush="#252A34" BorderThickness="1" CornerRadius="12" Padding="10">
+              <TextBox x:Name="HistoryText" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" Background="Transparent" BorderThickness="0" Foreground="#B9C8D9" FontFamily="Consolas" FontSize="12"/>
+            </Border>
+          </Grid>
           <StackPanel x:Name="Sections"/>
           <TextBlock x:Name="Empty" Text="Нічого не знайдено" Foreground="#8B93A3" Visibility="Collapsed"/>
         </StackPanel>
       </ScrollViewer>
     </DockPanel>
 
-    <Border Grid.Row="1" Grid.Column="1" BorderBrush="#252A34" BorderThickness="0,1,0,0" Padding="24,14">
+    <Border x:Name="RunPanel" Grid.Row="1" Grid.Column="1" Margin="24,8,12,0" Padding="12" Background="#111820" BorderBrush="#2A3947" BorderThickness="1" CornerRadius="12" Visibility="Collapsed">
+      <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="8"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <DockPanel Grid.Row="0"><TextBlock x:Name="RunPercent" DockPanel.Dock="Right" Text="0%" Foreground="#65D995" FontSize="16" FontWeight="Bold" Margin="12,0,0,0"/><TextBlock x:Name="RunStep" Text="Підготовка..." Foreground="#DCE6EF" FontSize="13" VerticalAlignment="Center"/></DockPanel>
+        <Grid Grid.Row="1" Height="18">
+          <ProgressBar x:Name="RunBar" Height="8" VerticalAlignment="Center" Minimum="0" Maximum="100" Value="0" Foreground="#36B875" Background="#26313C"/>
+          <TextBlock x:Name="RunBarLabel" Text="0 з 0 · Очікування" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="10" FontWeight="SemiBold" Foreground="#F1F5F9"/>
+        </Grid>
+        <Grid Grid.Row="2" Margin="0,8,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <TextBlock x:Name="RunStatus" Text="Очікування" Foreground="#8192A3" FontSize="11" VerticalAlignment="Center"/>
+          <TextBlock x:Name="RunStats" Grid.Column="1" Text="✓ 0  ·  ! 0  ·  × 0" Foreground="#9FB0C1" FontSize="10" VerticalAlignment="Center" Margin="8,0"/>
+          <Button x:Name="RunPause" Grid.Column="2" Content="Пауза" Padding="12,5" Margin="6,0,0,0"/>
+          <Button x:Name="RunCancel" Grid.Column="3" Content="Скасувати" Padding="12,5" Margin="6,0,0,0" Background="#713B43"/>
+        </Grid>
+        <RichTextBox x:Name="RunConsole" Grid.Row="3" Margin="0,8,0,0" Height="64" MaxHeight="88" IsReadOnly="True" Background="#090C11" BorderBrush="#26313C" Foreground="#9FB0C1" FontFamily="Consolas" FontSize="11" Padding="8" VerticalScrollBarVisibility="Auto">
+          <FlowDocument PagePadding="0"><Paragraph Foreground="#8192A3">Очікування повідомлень...</Paragraph></FlowDocument>
+        </RichTextBox>
+      </Grid>
+    </Border>
+
+    <Border Grid.Row="2" Grid.Column="1" BorderBrush="#252A34" BorderThickness="0,1,0,0" Padding="24,14">
       <DockPanel LastChildFill="False">
         <Button x:Name="BtnUndo" DockPanel.Dock="Left" Content="Відкат змін" Margin="0"/>
         <Button x:Name="BtnApply" DockPanel.Dock="Right" Background="#238B4A" Padding="40,12" FontSize="17"/>
@@ -146,20 +189,24 @@ function Show-Gui {
     $win = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $xaml))
     $brush = New-Object Windows.Media.BrushConverter
     $ui = @{}
-    foreach ($n in 'WinInfo', 'Nav', 'Hint', 'Search', 'BtnAuto', 'BtnHide', 'BtnCat', 'Toolbar', 'UacPanel', 'SetupPanel', 'AppsPanel', 'RemovePanel', 'BtnSaveProfile', 'BtnLoadProfile', 'BtnNone', 'PageTitle', 'Scroll', 'Sections', 'Empty', 'BtnUndo', 'BtnApply', 'Warn') {
+    foreach ($n in 'Side', 'HomePanel', 'WinInfo', 'Nav', 'Hint', 'Search', 'BtnAuto', 'BtnHide', 'BtnCat', 'Toolbar', 'UacPanel', 'SetupPanel', 'AppsPanel', 'RemovePanel', 'SystemPanel', 'ProfilesPanel', 'SettingsPanel', 'BtnSaveProfile', 'BtnLoadProfile', 'BtnNone', 'PageTitle', 'Scroll', 'Sections', 'Empty', 'BtnUndo', 'BtnApply', 'Warn', 'RunPanel', 'RunPercent', 'RunStep', 'RunBar', 'RunBarLabel', 'RunStatus', 'RunConsole', 'RunPause', 'RunCancel', 'RunStats', 'HistoryPanel', 'HistoryList', 'HistoryText', 'HistoryRefresh') {
         $ui[$n] = $win.FindName($n)
     }
-    $ui.WinInfo.Text = (Get-SystemSummary)
-
+    
     $categories = @(
-        @{ T = 'Перший старт';          I = 0xE7C1; K = @(); Setup = $true; G = 'ПОЧАТОК' },
+        @{ T = 'Головна'; I = 0xE80F; K = @(); Home = $true; G = 'ПОЧАТОК' },
+        @{ T = 'Перший старт';          I = 0xE7C1; K = @(); Setup = $true },
         @{ T = 'Ігри'; I = 0xE7FC; K = 'GM_MODE', 'GM_HAGS', 'GM_WINDOW', 'GAMEBAR', 'ES_RESP', 'ES_MPO', 'ES_PAGING', 'ES_MEMCOMP'; G = 'ОПТИМІЗАЦІЯ' },
         @{ T = 'Продуктивність'; I = 0xEC4A; K = 'FASTBOOT', 'HIBER', 'POWERPLAN', 'BG', 'EDGE', 'SERV', 'INDEX', 'FAST', 'STARTUP' },
         @{ T = 'Система Windows'; I = 0xE771; K = 'VISUAL', 'STARTCLEAN', 'UI_ADS', 'UI_WIDGETS', 'UI_COPILOT', 'CTX', 'QL_ENDTASK', 'QL_NUMLOCK', 'XT_DELAY', 'XT_STICKY', 'XT_DRAG', 'XT_HOVER', 'EX_HIDDEN', 'EX_EXT', 'EX_THISPC', 'FOLDERS', 'RECENT', 'NOUPDATE', 'DRV', 'MAINT', 'DV_BITLOCKER', 'DV_WPBT', 'DV_META', 'DV_LONGPATH', 'COREISO', 'APPS', 'ONEDRIVE' },
         @{ T = 'Приватність і мережа'; I = 0xE72E; K = 'PR_ADID', 'PR_HISTORY', 'PR_RECALL', 'AI_CLICK', 'AI_NOTEPAD', 'AI_PAINT', 'AI_EDGE', 'STORESEARCH', 'PHONE', 'HD_RDP', 'HD_ASSIST', 'HD_SMB1', 'HD_FIREWALL', 'DELIVERY', 'DNSFLUSH', 'NETTEST' },
         @{ T = 'Диски та обслуговування'; I = 0xE90F; K = 'CLEAN', 'CLEANPLUS', 'TRIM', 'RSTORAGE', 'FS', 'SYSREPAIR', 'PCREPORT', 'RP' },
         @{ T = 'Встановлення'; I = 0xE896; K = @(); G = 'ПРОГРАМИ'; Page = 'apps' },
-        @{ T = 'Видалення'; I = 0xE74D; K = @(); Page = 'remove' }
+        @{ T = 'Видалення'; I = 0xE74D; K = @(); Page = 'remove' },
+        @{ T = 'Мої профілі'; I = 0xE8A5; K = @(); Page = 'profiles' },
+        @{ T = 'Системна інформація'; I = 0xE9F9; K = @(); Page = 'system' },
+        @{ T = 'Налаштування'; I = 0xE713; K = @(); Page = 'settings' },
+        @{ T = 'Історія'; I = 0xE81C; K = @(); Page = 'history' }
     )
     $allKeys = @($categories | ForEach-Object { $_.K })
 
@@ -210,7 +257,7 @@ function Show-Gui {
     $revertable = @(Get-RevertableKeys)
     foreach ($key in $allKeys) {
         $item = $Items | Where-Object { $_.K -eq $key }
-        $done = ($key -notin 'RP', 'CLEAN') -and (Test-Applied $key)
+        $done = $false
         $panel = New-Object Windows.Controls.StackPanel
 
         $title = New-Text $item.Q '#FFFFFF' 16
@@ -243,7 +290,7 @@ function Show-Gui {
         $cb.Tag = "$($item.Q) $($item.Desc) $key"
         $cb.IsChecked = $done
         $cb.Uid = $key
-        if ($done) { $applied[$key] = $true; $pills[$key] = $pill }
+        $pills[$key] = $pill; $cb.IsEnabled = $false
         $boxes[$key] = $cb
         [void]$grids[$key].Children.Add($cb)
     }
@@ -296,7 +343,7 @@ function Show-Gui {
             $h.Margin = '0,8,0,2'; $h.FontWeight = 'Bold'
             [void]$ui.Nav.Children.Add($h)
             [void]$ui.Nav.Children.Add($box)
-        }
+        } else { $box = $ui.Nav }
         [void]$box.Children.Add($rb)
         if ($cat.Line) {
             $line = New-Object Windows.Controls.Border
@@ -344,8 +391,8 @@ function Show-Gui {
     # first start page
     $runSetup = {
         param($keys, $what)
-        if ([Windows.MessageBox]::Show("Запустити: $what?`nХід роботи буде видно в консолі.", 'WinGeHi', 'YesNo', 'Question') -eq 'Yes') {
-            $script:SetupKeys = @($keys); $script:GuiAction = 'setup'; $win.Close()
+        if ([Windows.MessageBox]::Show("Запустити: $what?`nХід роботи відображатиметься внизу цього вікна.", 'WinGeHi', 'YesNo', 'Question') -eq 'Yes') {
+            if ($script:StartGuiJob) { & $script:StartGuiJob @{ Action = 'setup'; Setup = @($keys) } }
         }
     }
     $intro = New-Text "Для щойно встановленої Windows. Виконуйте згори донизу, після драйверів перезавантажте ПК.`nПапка з файлами: $SetupDir" '#A7AFBD' 14
@@ -380,7 +427,13 @@ function Show-Gui {
     [void]$ui.SetupPanel.Children.Add($all)
 
     $script:PagesReady = $false
-    $script:GuiCat = $categories[1]
+    $script:GuiCat = $categories[0]
+    foreach ($nav in $navs | Where-Object { -not $_.Cat.Home }) {
+        $tile = New-Object Windows.Controls.Button
+        $tile.Content = $nav.Cat.T; $tile.Tag = $nav.Button; $tile.Width = 260; $tile.Height = 90; $tile.Margin = '0,0,12,12'; $tile.FontSize = 17
+        $tile.Add_Click({ $this.Tag.IsChecked = $true })
+        [void]$ui.HomePanel.Children.Add($tile)
+    }
     # порожні секції ховаються; під час пошуку всі розкриті
     $showSections = {
         $q = $ui.Search.Text.Trim()
@@ -413,28 +466,98 @@ function Show-Gui {
             $ui[$name].Visibility = if ($onSetup) { 'Collapsed' } else { 'Visible' }
         }
         $page = [string]$script:GuiCat.Page
-        if ($page -and -not $script:PagesReady) {
+        if (($page -eq 'apps' -or $page -eq 'remove') -and -not $script:PagesReady) {
             $script:PagesReady = $true
             Initialize-AppPages $win $ui.AppsPanel $ui.RemovePanel
         }
         $ui.AppsPanel.Visibility = if ($page -eq 'apps') { 'Visible' } else { 'Collapsed' }
         $ui.RemovePanel.Visibility = if ($page -eq 'remove') { 'Visible' } else { 'Collapsed' }
+        $ui.SystemPanel.Visibility = if ($page -eq 'system') { 'Visible' } else { 'Collapsed' }
+        $ui.ProfilesPanel.Visibility = if ($page -eq 'profiles') { 'Visible' } else { 'Collapsed' }
+        $ui.SettingsPanel.Visibility = if ($page -eq 'settings') { 'Visible' } else { 'Collapsed' }
+        $ui.HistoryPanel.Visibility = if ($page -eq 'history') { 'Visible' } else { 'Collapsed' }
+        if ($page -in 'system','profiles','settings' -and -not $script:UtilityPagesReady) {
+            $script:UtilityPagesReady = $true
+            $addInfo = { param($panel,$heading,$body)
+                $h = New-Text $heading '#FFFFFF' 17; $h.FontWeight = 'SemiBold'; $h.Margin = '0,0,0,8'; [void]$panel.Children.Add($h)
+                $t = New-Text $body '#AEB9C8' 14; $t.Margin = '0,0,0,14'; [void]$panel.Children.Add($t)
+            }
+            & $addInfo $ui.SystemPanel 'Відомості про компʼютер' 'Дані з локальної системи. Якщо окремий параметр недоступний, буде показано прочерк.'
+            try {
+                # Отримуємо дані окремими запитами: так помилка одного WMI/CIM-поля
+                # не ламає розбір усього блоку, а фільтр диска не залежить від лапок WQL.
+                $os = Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop
+                $cs = Get-CimInstance -ClassName Win32_ComputerSystem -ErrorAction Stop
+                $cpu = Get-CimInstance -ClassName Win32_Processor -ErrorAction Stop | Select-Object -First 1
+                $gpu = @(Get-CimInstance -ClassName Win32_VideoController -ErrorAction SilentlyContinue | ForEach-Object { $_.Name }) -join '; '
+                $disk = Get-CimInstance -ClassName Win32_LogicalDisk -ErrorAction SilentlyContinue | Where-Object { $_.DeviceID -eq 'C:' } | Select-Object -First 1
+                $cv = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction SilentlyContinue
+                $ubr = if ($null -ne $cv -and $null -ne $cv.UBR) { [string]$cv.UBR } else { '—' }
+                $memoryGb = [math]::Round(($cs.TotalPhysicalMemory / 1GB), 1)
+                $freeGb = if ($disk) { [math]::Round(($disk.FreeSpace / 1GB), 1) } else { '—' }
+                $diskGb = if ($disk) { [math]::Round(($disk.Size / 1GB), 1) } else { '—' }
+                $cpuName = if ($cpu) { $cpu.Name } else { '—' }
+                $systemText = "Windows: {0} ({1})`nЗбірка: {2}.{3}`nВиробник / модель: {4} {5}`nПроцесор: {6}`nОперативна памʼять: {7:N1} ГБ`nВідеоадаптери: {8}`nСистемний диск C: вільно {9} ГБ з {10} ГБ`nАрхітектура: {11}" -f $os.Caption,$os.Version,$os.BuildNumber,$ubr,$cs.Manufacturer,$cs.Model,$cpuName,$memoryGb,$gpu,$freeGb,$diskGb,$os.OSArchitecture
+            } catch { $systemText = "Не вдалося отримати повну інформацію: $($_.Exception.Message)" }
+            & $addInfo $ui.SystemPanel 'Конфігурація' $systemText
+            & $addInfo $ui.ProfilesPanel 'Локальні профілі' 'Профілі зберігаються у форматі JSON. Завантаження лише змінює позначки твиків; застосування потребує окремого підтвердження.'
+            $script:ProfileDir = Join-Path $Root 'Data\Profiles'; $null = New-Item -ItemType Directory -Path $script:ProfileDir -Force
+            $script:ProfileList = New-Object Windows.Controls.ListBox; $script:ProfileList.Height = 260; $script:ProfileList.Background = $brush.ConvertFromString('#171A21'); $script:ProfileList.Foreground = $brush.ConvertFromString('#ECEEF2')
+            $refreshProfiles = { $script:ProfileList.Items.Clear(); foreach ($f in @(Get-ChildItem -LiteralPath $script:ProfileDir -Filter '*.json' -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)) { $it = New-Object Windows.Controls.ListBoxItem; $it.Content = $f.BaseName; $it.Tag = $f.FullName; [void]$script:ProfileList.Items.Add($it) } }
+            $loadProfilePage = { if (-not $script:ProfileList.SelectedItem) { return }; try { $profile = Get-Content -LiteralPath $script:ProfileList.SelectedItem.Tag -Raw | ConvertFrom-Json; if ($profile.App -ne 'WinGeHi' -or $null -eq $profile.Selected) { throw 'Некоректний профіль WinGeHi.' }; foreach ($k in $boxes.Keys) { if (-not $applied[$k]) { $boxes[$k].IsChecked = $false } }; foreach ($k in @($profile.Selected | ForEach-Object { if ($script:Children.ContainsKey([string]$_)) { $script:Children[[string]$_] } else { $_ } })) { if ($boxes.ContainsKey([string]$k) -and -not $applied[[string]$k]) { $boxes[[string]$k].IsChecked = $true } }; & $refresh; [Windows.MessageBox]::Show('Позначки профілю завантажено. Перевірте вибір перед застосуванням.','WinGeHi','OK','Information') | Out-Null } catch { [Windows.MessageBox]::Show($_.Exception.Message,'Помилка профілю','OK','Error') | Out-Null } }.GetNewClosure()
+            $profileButtons = New-Object Windows.Controls.StackPanel; $profileButtons.Orientation = 'Horizontal'; $refreshButton = New-Object Windows.Controls.Button; $refreshButton.Content = 'Оновити'; $refreshButton.Add_Click($refreshProfiles); $loadButton = New-Object Windows.Controls.Button; $loadButton.Content = 'Завантажити вибраний'; $loadButton.Add_Click($loadProfilePage); [void]$profileButtons.Children.Add($refreshButton); [void]$profileButtons.Children.Add($loadButton); [void]$ui.ProfilesPanel.Children.Add($script:ProfileList); [void]$ui.ProfilesPanel.Children.Add($profileButtons); & $refreshProfiles
+            & $addInfo $ui.SettingsPanel 'Налаштування WinGeHi' 'Поточна збірка використовує тему Dark Premium зі смарагдовим акцентом. Окремі теми та анімації не вмикаються, щоб не створювати неперевірені режими відображення.'
+            $openLogs = New-Object Windows.Controls.Button; $openLogs.Content = 'Відкрити папку журналів'; $openLogs.HorizontalAlignment = 'Left'; $openLogs.Add_Click({ if (Test-Path $LogDir) { Start-Process explorer.exe -ArgumentList @($LogDir) } }); [void]$ui.SettingsPanel.Children.Add($openLogs)
+        }
+        if ($page -eq 'history' -and -not $script:HistoryReady) {
+            $script:HistoryReady = $true
+            $historyLoad = {
+                $ui.HistoryList.Items.Clear()
+                $files = @(Get-ChildItem -Path $LogDir,$Root -Filter 'WinGeHi_*.txt' -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending -Unique)
+                foreach ($f in $files) {
+                    $item = New-Object Windows.Controls.ListBoxItem
+                    $item.Content = "$($f.LastWriteTime.ToString('yyyy-MM-dd HH:mm')) · $($f.Name)"
+                    $item.Tag = $f.FullName
+                    [void]$ui.HistoryList.Items.Add($item)
+                }
+                $runs = @(Get-ChildItem -Path $LogDir -Filter 'WinGeHi_run_*.json' -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)
+                foreach ($f in $runs) {
+                    $item = New-Object Windows.Controls.ListBoxItem
+                    try { $meta = Get-Content -LiteralPath $f.FullName -Raw | ConvertFrom-Json; $item.Content = "$($meta.Finished) · $($meta.Action) · $($meta.Result)" } catch { $item.Content = $f.Name }
+                    $item.Tag = $f.FullName; [void]$ui.HistoryList.Items.Add($item)
+                }
+                if (-not $files.Count -and -not $runs.Count) { $ui.HistoryText.Text = 'Історія ще порожня. Журнали зʼявляться після виконання операцій.' }
+            }
+            $ui.HistoryRefresh.Add_Click($historyLoad)
+            $ui.HistoryList.Add_SelectionChanged({
+                if ($ui.HistoryList.SelectedItem) {
+                    try { $path = $ui.HistoryList.SelectedItem.Tag; $raw = Get-Content -LiteralPath $path -Raw -ErrorAction Stop; if ([IO.Path]::GetExtension($path) -eq '.json') { $ui.HistoryText.Text = ($raw | ConvertFrom-Json | ConvertTo-Json -Depth 8) } else { $ui.HistoryText.Text = $raw } }
+                    catch { $ui.HistoryText.Text = "Не вдалося прочитати журнал: $($_.Exception.Message)" }
+                }
+            })
+            & $historyLoad
+        }
         $ui.Toolbar.Visibility = if ($page) { 'Collapsed' } else { 'Visible' }
         if ($page) { $ui.Empty.Visibility = 'Collapsed' }
         foreach ($name in 'BtnApply', 'Warn') { if ($page -and -not $script:GuiCat.K.Count) { $ui[$name].Visibility = 'Collapsed' } }
+        $isHome = [bool]$script:GuiCat.Home -and -not $q
+        $ui.Side.Visibility = 'Visible'
+        $ui.HomePanel.Visibility = if ($isHome) { 'Visible' } else { 'Collapsed' }
+        if ($isHome) { foreach ($name in 'Toolbar', 'Empty', 'BtnApply', 'Warn') { $ui[$name].Visibility = 'Collapsed' } }
         & $showSections
         $ui.Scroll.ScrollToTop()
     }
     $refresh = {
         foreach ($n in $navs) {
             $on = @($n.Cat.K | Where-Object { $boxes[$_].IsChecked -and -not $applied[$_] }).Count
-            $n.Count.Text = if ($n.Cat.Setup -or -not $n.Cat.K.Count) { '' } else { "$on/$($n.Cat.K.Count)" }
+            $n.Count.Text = if ($n.Cat.Setup -or $queue.Count -or -not $n.Cat.K.Count) { '' } else { "$on/$($n.Cat.K.Count)" }
         }
         $total = @($boxes.Keys | Where-Object { $boxes[$_].IsChecked -and -not $applied[$_] }).Count
         $back = @($applied.Keys | Where-Object { -not $boxes[$_].IsChecked }).Count
         $ui.BtnApply.Content = if ($back) { "Застосувати ($total) · відкотити ($back)" } else { "Застосувати ($total)" }
         $ui.BtnHide.Content = if ($script:HideDone) { "Показати застосовані ($($applied.Count))" } else { "Сховати застосовані ($($applied.Count))" }
         foreach ($key in @($applied.Keys)) {
+            if (-not $applied[$key]) { continue }
             if ($key -notin $revertable) { continue }
             $pills[$key].Child.Text = if ($boxes[$key].IsChecked) { '✓ Застосовано' } else { '↶ Буде відкочено' }
         }
@@ -462,11 +585,14 @@ function Show-Gui {
         try {
             $dlg = New-Object Microsoft.Win32.SaveFileDialog
             $dlg.Filter = 'Профіль WinGeHi (*.json)|*.json'
+            $profileDir = Join-Path $Root 'Data\Profiles'; $null = New-Item -ItemType Directory -Path $profileDir -Force
+            $dlg.InitialDirectory = $profileDir
             $dlg.FileName = 'WinGeHi_Profile.json'
             if ($dlg.ShowDialog()) {
                 $profile = [ordered]@{ App='WinGeHi'; Version='0.7'; Created=(Get-Date).ToString('o'); Selected=@($boxes.Keys | Where-Object { $boxes[$_].IsChecked }) }
                 $profile | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $dlg.FileName -Encoding UTF8
                 [Windows.MessageBox]::Show('Профіль збережено.','WinGeHi','OK','Information') | Out-Null
+                if ($script:ProfileList) { $script:ProfileList.Items.Clear(); foreach ($f in @(Get-ChildItem -LiteralPath $profileDir -Filter '*.json' -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)) { $it = New-Object Windows.Controls.ListBoxItem; $it.Content = $f.BaseName; $it.Tag = $f.FullName; [void]$script:ProfileList.Items.Add($it) } }
             }
         } catch { [Windows.MessageBox]::Show($_.Exception.Message,'Помилка збереження','OK','Error') | Out-Null }
     })
@@ -486,25 +612,201 @@ function Show-Gui {
     })
     $ui.BtnNone.Add_Click({ foreach ($k in $boxes.Keys) { if (-not $applied[$k]) { $boxes[$k].IsChecked = $false } } })
     $script:GuiAction = 'exit'
-    $ui.BtnUndo.Add_Click({ $script:GuiAction = 'restore'; $win.Close() })
+    $runState = @{ Process = $null; File = $null; Output = $null; Position = 0; Rest = ''; Done = $true; Paused = $false; Action = '' }
+    $runTimer = New-Object Windows.Threading.DispatcherTimer
+    $runTimer.Interval = [TimeSpan]::FromMilliseconds(300)
+    $startEmbedded = {
+        param($job)
+        if (-not $runState.Done) { return }
+        $file = Join-Path $env:TEMP ("WinGeHi_live_{0}.xml" -f [guid]::NewGuid().ToString('N'))
+        $out = "$file.log"
+        $job | Export-Clixml -LiteralPath $file
+        $runState.File = $file; $runState.Output = $out; $runState.Position = 0; $runState.Rest = ''
+        $runState.Done = $false; $runState.Paused = $false; $runState.Action = [string]$job.Action
+        $runState.Success = 0; $runState.Warning = 0; $runState.Errors = 0; $runState.Started = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss'); $runState.LogFile = $null
+        $ui.RunStats.Text = '✓ 0  ·  ! 0  ·  × 0'
+        $ui.RunPanel.Visibility = 'Visible'; $ui.RunBar.Value = 0; $ui.RunPercent.Text = '0%'; $ui.RunBarLabel.Text = '0 з 0 · Підготовка'
+        $ui.RunStep.Text = 'Запуск завдання...'; $ui.RunStatus.Text = 'Працює у фоновому процесі'; $ui.RunConsole.Document.Blocks.Clear(); & $appendConsole '> Запуск фонового процесу...' 'info'
+        $ui.RunPause.Content = 'Пауза'; $ui.RunPause.IsEnabled = $true
+        $ui.RunCancel.IsEnabled = $true; $ui.RunCancel.Content = 'Скасувати'
+        foreach ($name in 'BtnAuto','BtnCat','BtnNone','BtnSaveProfile','BtnLoadProfile','BtnApply','BtnUndo','BtnHide','Search') { $ui[$name].IsEnabled = $false }
+        $args = "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $Root 'WinGeHi_uk.ps1')`" -JobFile `"$file`""
+        try {
+            $runState.Process = Start-Process powershell.exe -PassThru -WindowStyle Hidden -RedirectStandardOutput $out -RedirectStandardError "$file.err" -ArgumentList $args -ErrorAction Stop
+            $runTimer.Start()
+        } catch {
+            $runState.Done = $true
+            $ui.RunStatus.Text = 'Не вдалося запустити фонове завдання'
+            & $appendConsole $_.Exception.Message 'error'
+            foreach ($name in 'BtnAuto','BtnCat','BtnNone','BtnSaveProfile','BtnLoadProfile','BtnApply','BtnUndo','BtnHide','Search') { $ui[$name].IsEnabled = $true }
+            $ui.RunCancel.IsEnabled = $true; $ui.RunCancel.Content = 'Приховати'
+        }
+    }
+    $appendConsole = {
+        param([string]$Message, [string]$Kind = 'info')
+        if ([string]::IsNullOrWhiteSpace($Message)) { return }
+        $blocks = $ui.RunConsole.Document.Blocks
+        if ($blocks.Count -ge 400) { $blocks.RemoveAt($blocks.Count - 1) }
+        $color = switch ($Kind) { 'success' { '#65D995' } 'warning' { '#E5B567' } 'error' { '#F07878' } 'step' { '#75B9F2' } default { '#A9B8C8' } }
+        $paragraph = New-Object Windows.Documents.Paragraph
+        $paragraph.Margin = [Windows.Thickness]::new(0)
+        $run = New-Object Windows.Documents.Run($Message)
+        $run.Foreground = $brush.ConvertFromString($color)
+        $paragraph.Inlines.Add($run)
+        $ui.RunConsole.Document.Blocks.Add($paragraph)
+        $ui.RunConsole.ScrollToEnd()
+    }
+    $script:StartGuiJob = $startEmbedded.GetNewClosure()
+    $runTimer.Add_Tick({
+        try {
+        if ($runState.Output -and (Test-Path -LiteralPath $runState.Output)) {
+            $fs = [IO.File]::Open($runState.Output,'Open','Read','ReadWrite')
+            try { [void]$fs.Seek($runState.Position,'Begin'); $reader = New-Object IO.StreamReader($fs,[Text.Encoding]::UTF8); $chunk = $runState.Rest + $reader.ReadToEnd().Replace([string][char]0,''); $runState.Position = $fs.Position } finally { $fs.Close() }
+            $lines = $chunk -split "`n"; $runState.Rest = $lines[-1]
+            foreach ($line in @($lines | Select-Object -First ($lines.Count - 1))) {
+                $line = $line.TrimEnd()
+                if ($line -match '^##P\|(\d+)\|(\d+)\|(RUN|DONE)\|(.*)$') {
+                    $done = [int]$Matches[1]; $total = [int]$Matches[2]; $phase = $Matches[3]; $name = ($Matches[4] -replace '\s+', ' ').Trim()
+                    if ($name.Length -gt 38) { $name = $name.Substring(0,35).TrimEnd() + '…' }
+                    $pct = if ($total -gt 0) { [Math]::Min(100,[int][Math]::Floor(100*$done/$total)) } else { 0 }
+                    $ui.RunBar.Value = $pct; $ui.RunPercent.Text = "$pct%"
+                    $phaseText = if ($phase -eq 'RUN') { 'Виконується' } else { 'Готово' }
+                    $ui.RunBarLabel.Text = "$done з $total · $phaseText`: $name"
+                    $ui.RunStep.Text = "$phaseText`: $name"
+                    if ($phase -eq 'RUN') { & $appendConsole "▶ $name" 'step' } else { & $appendConsole "✓ $name" 'success' }
+                } elseif ($line -match '^##L\|(success|warning|error|step|info)\|(.*)$') {
+                    $kind = $Matches[1]; $message = $Matches[2]
+                    & $appendConsole $message $kind
+                    if ($kind -eq 'success') { $runState.Success++ }
+                    elseif ($kind -eq 'warning') { $runState.Warning++ }
+                    elseif ($kind -eq 'error') { $runState.Errors++ }
+                    $ui.RunStats.Text = "✓ $($runState.Success)  ·  ! $($runState.Warning)  ·  × $($runState.Errors)"
+                    if ($kind -eq 'error') { $ui.RunStatus.Text = 'Виявлено помилку' }
+                    elseif ($kind -eq 'warning') { $ui.RunStatus.Text = 'Є попередження' }
+                } elseif ($line) {
+                    $ui.RunStatus.Text = $line
+                    $kind = if ($line -match '(?i)помил|error|failed|exception') { 'error' } elseif ($line -match '(?i)уваг|warning|пропущ') { 'warning' } elseif ($line -match '(?i)заверш|успіш|готово|success') { 'success' } else { 'info' }
+                    & $appendConsole $line $kind
+                }
+            }
+        }
+        if (-not $runState.Process -or -not $runState.Process.HasExited) { return }
+        $runTimer.Stop(); $err = Get-Content "$($runState.File).err" -Raw -ErrorAction SilentlyContinue; $runState.Done = $true
+        try {
+            $historyDir = $LogDir
+            $null = New-Item -ItemType Directory -Path $historyDir -Force
+            $latestLog = Get-ChildItem -Path $LogDir, $Root -Filter 'WinGeHi_*.txt' -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+            if ($latestLog) { $runState.LogFile = $latestLog.FullName }
+            $meta = [ordered]@{ Started = $runState.Started; Finished = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss'); Action = $runState.Action; ExitCode = $runState.Process.ExitCode; Success = $runState.Success; Warnings = $runState.Warning; Errors = $runState.Errors; Result = if ($runState.Errors -gt 0) { 'Потребує перевірки' } else { 'Завершено' }; LogFile = $runState.LogFile }
+            $meta | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $historyDir ("WinGeHi_run_{0}.json" -f (Get-Date -Format 'yyyyMMdd_HHmmss_fff'))) -Encoding UTF8
+        } catch { & $appendConsole "Не вдалося зберегти метадані історії: $($_.Exception.Message)" 'warning' }
+        $realErr = $runState.Errors
+        if ($realErr -gt 0) { $ui.RunStatus.Text = "Завершено з помилками: $realErr"; & $appendConsole "ПОМИЛКИ: $realErr" 'error' }
+        elseif ($err) { $ui.RunStatus.Text = 'Завершено. За потреби перезавантажте Windows.'; & $appendConsole ("Примітка з фонового процесу: " + $err.Trim()) 'warning' }
+        else { $ui.RunStatus.Text = 'Завершено. За потреби перезавантажте Windows.'; & $appendConsole '> Завершено.' 'success' }
+        if ($runState.Process.ExitCode -ne 0 -and $realErr -eq 0 -and -not $err) { $ui.RunStatus.Text = "Процес завершився з кодом $($runState.Process.ExitCode)" }
+        $ui.RunBar.Value = 100; $ui.RunPercent.Text = '100%'
+        $ui.RunStep.Text = if ($realErr -gt 0) { 'Операцію завершено з помилками' } else { 'Операцію завершено' }
+        $ui.RunBarLabel.Text = if ($realErr -gt 0) { 'Потрібна перевірка результату' } else { 'Виконання завершено' }
+        $ui.RunPause.IsEnabled = $false; $ui.RunCancel.IsEnabled = $true; $ui.RunCancel.Content = 'Приховати'
+        foreach ($name in 'BtnAuto','BtnCat','BtnNone','BtnSaveProfile','BtnLoadProfile','BtnApply','BtnUndo','BtnHide','Search') { $ui[$name].IsEnabled = $true }
+        if ($runState.Action -eq 'apply') {
+            foreach ($k in $boxes.Keys) {
+                if ($boxes[$k].IsChecked -and -not $applied[$k] -and (Test-Applied $k)) { $applied[$k] = $true }
+                if ($applied[$k]) { $pills[$k].Background = $brush.ConvertFromString('#1B2A44'); $pills[$k].Child.Foreground = $brush.ConvertFromString('#8AB4F8'); $pills[$k].Child.Text = if ($k -in $revertable) { '✓ Застосовано' } else { '✓ Застосовано · без окремого відкату' } }
+            }
+            & $refresh
+        } elseif ($runState.Action -eq 'restore') {
+            $revertable = @(Get-RevertableKeys)
+            foreach ($k in $boxes.Keys) {
+                $applied[$k] = if ($k -in 'RP','CLEAN') { $false } else { Test-Applied $k }
+                $boxes[$k].IsChecked = [bool]$applied[$k]
+                if ($applied[$k]) {
+                    $pills[$k].Background = $brush.ConvertFromString('#1B2A44')
+                    $pills[$k].Child.Foreground = $brush.ConvertFromString('#8AB4F8')
+                    $pills[$k].Child.Text = if ($k -in $revertable) { '✓ Застосовано' } else { '✓ Застосовано · без окремого відкату' }
+                }
+            }
+            & $refresh
+        }
+        } catch { }
+    })
+    $ui.RunPause.Add_Click({
+        if ($runState.Done -or -not $runState.File) { return }
+        if ($runState.Paused) { Remove-Item "$($runState.File).pause" -Force -ErrorAction SilentlyContinue; $runState.Paused = $false; $this.Content = 'Пауза'; $ui.RunStatus.Text = 'Виконання відновлено' }
+        else { $null = New-Item "$($runState.File).pause" -ItemType File -Force; $runState.Paused = $true; $this.Content = 'Продовжити'; $ui.RunStatus.Text = 'Виконання призупинено' }
+    })
+    $ui.RunCancel.Add_Click({
+        if ($runState.Done) { $ui.RunPanel.Visibility = 'Collapsed'; return }
+        $null = New-Item "$($runState.File).cancel" -ItemType File -Force; $this.IsEnabled = $false; $this.Content = 'Зупиняю після поточного кроку...'
+    })
+    $ui.BtnUndo.Add_Click({
+        $folders = @(Get-ChildItem -Path $SearchDirs -Directory -Filter 'Backup_*' -ErrorAction SilentlyContinue |
+            Where-Object { Test-Path (Join-Path $_.FullName 'undo.csv') } | Sort-Object Name -Descending)
+        if (-not $folders.Count) { [Windows.MessageBox]::Show('Резервних копій для відкату не знайдено.', 'WinGeHi') | Out-Null; return }
+        $dlg = New-Object Windows.Window -Property @{ Title = 'WinGeHi: відкат змін'; Width = 440; Height = 360; WindowStartupLocation = 'CenterOwner'; Owner = $win }
+        $panel = New-Object Windows.Controls.DockPanel
+        $panel.Margin = '12'
+        $label = New-Object Windows.Controls.TextBlock
+        $label.Text = 'Виберіть копію (новіші зверху):'; $label.Margin = '0,0,0,8'
+        [Windows.Controls.DockPanel]::SetDock($label, 'Top')
+        $ok = New-Object Windows.Controls.Button
+        $ok.Content = 'Відкотити'; $ok.Padding = '18,8'; $ok.Margin = '0,10,0,0'; $ok.HorizontalAlignment = 'Right'; $ok.IsDefault = $true; $ok.Tag = $dlg
+        $ok.Add_Click({ $this.Tag.DialogResult = $true })
+        [Windows.Controls.DockPanel]::SetDock($ok, 'Bottom')
+        $list = New-Object Windows.Controls.ListBox
+        foreach ($f in $folders) {
+            $text = $f.Name -replace '^Backup_(\d{4})(\d\d)(\d\d)_(\d\d)(\d\d)(\d\d).*$', '$3.$2.$1  $4:$5:$6'
+            [void]$list.Items.Add($text)
+        }
+        $list.SelectedIndex = 0
+        foreach ($el in $label, $ok, $list) { [void]$panel.Children.Add($el) }
+        $dlg.Content = $panel
+        if ($dlg.ShowDialog()) { & $startEmbedded @{ Action = 'restore'; Backup = $folders[$list.SelectedIndex].FullName } }
+    })
     $ui.BtnApply.Add_Click({
-        $sel = @($boxes.Keys | Where-Object { $boxes[$_].IsChecked -and -not $applied[$_] })
-        $back = @($applied.Keys | Where-Object { -not $boxes[$_].IsChecked })
-		if (-not $sel.Count -and -not $back.Count) {
-        [Windows.MessageBox]::Show('Нічого не вибрано для застосування або відкату.', 'WinGeHi', 'OK', 'Information') | Out-Null
-        return
-		 }
+        $sel = @($boxes.Keys | Where-Object { $boxes[$_].IsChecked -and -not $applied[$_] }); $back = @($applied.Keys | Where-Object { -not $boxes[$_].IsChecked })
+        if (-not $sel.Count -and -not $back.Count) { [Windows.MessageBox]::Show('Нічого не вибрано для застосування або відкату.','WinGeHi','OK','Information') | Out-Null; return }
         $msg = "Застосувати вибрані пункти: $($sel.Count). Відкотити: $($back.Count)."
         if ($ui.Warn.Text) { $msg += "`n`n$($ui.Warn.Text) (видалення програм/OneDrive або очищення файлів і кешу)." }
-        if ([Windows.MessageBox]::Show($msg, 'WinGeHi', 'YesNo', 'Question') -eq 'Yes') {
-            $script:GuiSel = $sel; $script:GuiRevert = $back; $script:GuiAction = 'apply'; $win.Close()
-        }
+        if ([Windows.MessageBox]::Show($msg,'WinGeHi','YesNo','Question') -eq 'Yes') { $script:GuiSel = $sel; $script:GuiRevert = $back; & $startEmbedded @{ Action = 'apply'; Sel = $sel; Revert = $back } }
     })
-    $startPage = if ($script:OnSetup) { 0 } else { 1 }
-    if ($script:ReturnPage) { $startPage = [array]::IndexOf(@($categories | ForEach-Object { [string]$_.Page }), $script:ReturnPage); $script:ReturnPage = $null }
+    $startPage = [Math]::Max(0, [array]::IndexOf(@($categories | ForEach-Object { $_.T }), $script:LastCat))
     $navs[$startPage].Button.IsChecked = $true
     & $filter
     & $refresh
+
+    # перевірка стану по одному пункту після показу вікна, щоб воно не зависало
+    $locked = 'BtnAuto', 'BtnCat', 'BtnNone', 'BtnSaveProfile', 'BtnLoadProfile', 'BtnApply', 'BtnUndo'
+    foreach ($name in $locked) { $ui[$name].IsEnabled = $false }
+    $queue = New-Object Collections.Queue
+    foreach ($k in $allKeys) { $queue.Enqueue($k) }
+    $scanner = New-Object Windows.Threading.DispatcherTimer
+    $scanner.Interval = [TimeSpan]::FromMilliseconds(15)
+    $scanner.Add_Tick({
+        if ($null -eq $ui.WinInfo.Tag) {
+            $ui.WinInfo.Tag = 1; $ui.WinInfo.Text = (Get-SystemSummary)
+            $script:RecallOn = ((Get-RecallState) -in 'Enabled', 'EnablePending'); return
+        }
+        if ($queue.Count) {
+            $key = $queue.Dequeue()
+            if ($key -notin 'RP', 'CLEAN' -and (Test-Applied $key)) {
+                $applied[$key] = $true
+                $pills[$key].Background = $brush.ConvertFromString('#1B2A44')
+                $pills[$key].Child.Foreground = $brush.ConvertFromString('#8AB4F8')
+                $pills[$key].Child.Text = if ($key -in $revertable) { '✓ Застосовано' } else { '✓ Застосовано · без окремого відкату' }
+                $boxes[$key].IsChecked = $true
+            }
+            $boxes[$key].IsEnabled = $true
+            return
+        }
+        $scanner.Stop()
+        foreach ($name in $locked) { $ui[$name].IsEnabled = $true }
+        & $refresh
+    })
+    $win.Add_ContentRendered({ $scanner.Start() })
+    $win.Add_Closing({ if (-not $runState.Done) { $_.Cancel = $true; [Windows.MessageBox]::Show('Дочекайтеся завершення поточної операції або скасуйте її кнопкою внизу.','WinGeHi','OK','Information') | Out-Null } })
+    $win.Add_Closed({ $scanner.Stop(); $runTimer.Stop(); $script:LastCat = $script:GuiCat.T })
 
     # keep the window inside smaller screens
     $area = [Windows.SystemParameters]::WorkArea
@@ -526,11 +828,15 @@ function Show-Gui {
     try {
         $iconFile = Join-Path $Root 'App\Assets\WinGeHi.ico'
         if (-not ('WinGeHi.Shell' -as [type])) {
-            Add-Type -Namespace WinGeHi -Name Shell -MemberDefinition @'
-[System.Runtime.InteropServices.DllImport("shell32.dll")] public static extern int SetCurrentProcessExplicitAppUserModelID([System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPWStr)] string id);
-[System.Runtime.InteropServices.DllImport("kernel32.dll")] public static extern System.IntPtr GetConsoleWindow();
-[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern System.IntPtr SendMessage(System.IntPtr h, int m, System.IntPtr w, System.IntPtr l);
-'@
+            $shellMethods = @(
+                '[System.Runtime.InteropServices.DllImport("shell32.dll")]'
+                'public static extern int SetCurrentProcessExplicitAppUserModelID([System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPWStr)] string id);'
+                '[System.Runtime.InteropServices.DllImport("kernel32.dll")]'
+                'public static extern System.IntPtr GetConsoleWindow();'
+                '[System.Runtime.InteropServices.DllImport("user32.dll")]'
+                'public static extern System.IntPtr SendMessage(System.IntPtr h, int m, System.IntPtr w, System.IntPtr l);'
+            ) -join [Environment]::NewLine
+            Add-Type -Namespace WinGeHi -Name Shell -MemberDefinition $shellMethods
         }
         [void][WinGeHi.Shell]::SetCurrentProcessExplicitAppUserModelID('GeHixgod.WinGeHi')
         $win.Icon = [Windows.Media.Imaging.BitmapFrame]::Create([uri]$iconFile)
@@ -540,6 +846,10 @@ function Show-Gui {
     } catch { }
     Write-Host ('Вікно готове за {0:N1} с' -f $timer.Elapsed.TotalSeconds) -ForegroundColor DarkGray
     [void]$win.ShowDialog()
+    if ($runState.File) {
+        $runFilePattern = '{0}*' -f [string]$runState.File
+        Remove-Item -Path $runFilePattern -Force -ErrorAction SilentlyContinue
+    }
     return $script:GuiAction
 }
 

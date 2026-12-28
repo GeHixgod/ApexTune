@@ -20,8 +20,14 @@ function New-IconTile([string]$Name, $Source) {
 }
 
 function Get-WebIcon($App) {
-    if ($App.Icon) { try { return New-Object Windows.Media.Imaging.BitmapImage ([uri]$App.Icon) } catch { return $null } }
-    try { New-Object Windows.Media.Imaging.BitmapImage ([uri]"https://www.google.com/s2/favicons?sz=64&domain=$(([uri]$App.Url).Host)") } catch { $null }
+    # OnDemand: завантаження не блокує UI-потік.
+    $url = if ($App.Icon) { $App.Icon } else { "https://www.google.com/s2/favicons?sz=64&domain=$(([uri]$App.Url).Host)" }
+    try {
+        $bi = New-Object Windows.Media.Imaging.BitmapImage
+        $bi.CacheOption = 'OnDemand'
+        $bi.BeginLoad([uri]$url)
+        return $bi
+    } catch { return $null }
 }
 
 # Можливі файли зі значком, від найточнішого до загального
@@ -71,18 +77,26 @@ function Open-AppSite($App) { Log "    Відкриваю сайт: $($App.Url)"
 function Install-Apps([string[]]$Ids) {
     $script:LogPath = Join-Path $Root "WinGeHi_apps_$(Get-Date -Format 'yyyyMMdd_HHmmss').txt"
     $winget = Get-Command winget.exe -ErrorAction SilentlyContinue
-    foreach ($app in $script:AppList | Where-Object { $_.Id -in $Ids }) {
+    $selected = @($script:AppList | Where-Object { $_.Id -in $Ids })
+    $total = $selected.Count; $done = 0
+    foreach ($app in $selected) {
+        if (-not (Wait-JobControl)) { break }
+        [Console]::Out.WriteLine("##P|$done|$total|RUN|$($app.Name)"); [Console]::Out.Flush()
         Log "> $($app.Name)" 'Cyan'
         try {
             # Spotify не встановлюється з правами адміністратора
-            if (-not $winget -or $app.Name -eq 'Spotify') { Open-AppSite $app; continue }
-            & $winget.Source install --id $app.Id -e --source winget --accept-source-agreements --accept-package-agreements
-            if ($LASTEXITCODE -eq 0) { Log '    Готово.' 'Green' }
-            elseif ($LASTEXITCODE -in -1978335189, -1978335135) { Log '    Вже встановлено.' 'DarkGray' }
-            else { Log "    winget: код $LASTEXITCODE." 'DarkYellow'; Open-AppSite $app }
+            if (-not $winget -or $app.Name -eq 'Spotify') {
+                Open-AppSite $app
+            } else {
+                & $winget.Source install --id $app.Id -e --source winget --accept-source-agreements --accept-package-agreements
+                if ($LASTEXITCODE -eq 0) { Log '    Готово.' 'Green' }
+                elseif ($LASTEXITCODE -in -1978335189, -1978335135) { Log '    Вже встановлено.' 'DarkGray' }
+                else { Log "    winget: код $LASTEXITCODE." 'DarkYellow'; Open-AppSite $app }
+            }
         } catch { Log "    Помилка: $($_.Exception.Message)" 'Red' }
+        $done++
+        [Console]::Out.WriteLine("##P|$done|$total|DONE|$($app.Name)"); [Console]::Out.Flush()
     }
-    Read-Host 'Натисніть Enter, щоб повернутися у вікно' | Out-Null
 }
 
 function Get-InstalledApps {
@@ -104,13 +118,12 @@ function Uninstall-App($App) {
         else { $exe = $env:ComSpec; $arg = "/c $cmd" }
         $p = @{ FilePath = $exe }
         if ($arg) { $p.ArgumentList = $arg }
-        Start-Process @p -ErrorAction Stop
-        Read-Host 'Коли деінсталятор повністю завершить роботу, натисніть Enter' | Out-Null
+        $p.Wait = $true
+        $process = Start-Process @p -PassThru -ErrorAction Stop
         if (Test-Path -LiteralPath $App.PSPath) { Log '    Запис програми ще є: видалення скасовано або не завершене.' 'DarkYellow' }
         else { Log '    Програму видалено.' 'Green' }
     } catch {
         Log "    Помилка: $($_.Exception.Message)" 'Red'
-        Read-Host 'Натисніть Enter, щоб повернутися у вікно' | Out-Null
     }
 }
 
@@ -150,7 +163,8 @@ function Initialize-AppPages($Window, $AppsPanel, $RemovePanel) {
     $btn.Add_Click({
         $ids = @($script:AppBoxes | Where-Object { $_.IsChecked } | ForEach-Object { $_.Uid })
         if (-not $ids) { [Windows.MessageBox]::Show('Позначте хоча б одну програму.', 'WinGeHi') | Out-Null; return }
-        $script:InstallIds = $ids; $script:GuiAction = 'install'; $script:Win.Close()
+        if ([Windows.MessageBox]::Show("Встановити вибрані програми: $($ids.Count)?", 'WinGeHi', 'YesNo', 'Question') -ne 'Yes') { return }
+        if ($script:StartGuiJob) { & $script:StartGuiJob @{ Action = 'install'; Install = $ids } }
     })
     [void]$AppsPanel.Children.Add($btn)
 
@@ -188,7 +202,7 @@ function Initialize-AppPages($Window, $AppsPanel, $RemovePanel) {
         if (-not $script:List.SelectedItem) { return }
         $a = $script:List.SelectedItem.Tag
         if ([Windows.MessageBox]::Show("Видалити «$($a.DisplayName)»?`nЦю дію неможливо відкотити.`n`nБуде запущено з правами адміністратора:`n$($a.UninstallString)", 'WinGeHi', 'YesNo', 'Warning') -eq 'Yes') {
-            $script:UninstallTarget = $a; $script:GuiAction = 'uninstall'; $script:Win.Close()
+            if ($script:StartGuiJob) { & $script:StartGuiJob @{ Action = 'uninstall'; Uninstall = $a } }
         }
     })
     foreach ($el in $label, $script:FindBox, $script:List, $del) { [void]$RemovePanel.Children.Add($el) }

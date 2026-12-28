@@ -11,8 +11,15 @@ P ESPORTS ES_MPO 'OverlayTestMode' 'Вимкнути MPO' 'Вимикає Multi-
 P ESPORTS ES_PAGING 'DisablePagingExecutive' 'Тримати ядро в RAM' 'DisablePagingExecutive: не вивантажувати код ядра у файл підкачки. Діє лише при 16+ ГБ RAM.' 'За бажанням. Ефект зазвичай малий.' { if ((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory -ge 15.5GB) { Set-Reg $mem 'DisablePagingExecutive' 1 } }
 P ESPORTS ES_MEMCOMP 'mmagent' 'Вимкнути стиснення пам''яті' 'Вимикає стиснення RAM. Діє лише при 16+ ГБ RAM.' 'За бажанням. При важкому фоні пам''ять заповниться швидше.' { if ((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory -ge 15.5GB) { Act ([bool](Get-MMAgent).MemoryCompression) { Disable-MMAgent -MemoryCompression; Add-Undo 'action' 'mmagent_on' } } }
 
-P GAMES GM_MODE 'AutoGameModeEnabled' 'Увімкнути Game Mode' 'Віддає грі пріоритет над фоновими задачами.' 'Так.' { Set-Reg 'HKCU:\Software\Microsoft\GameBar' 'AutoGameModeEnabled' 1 }
-P GAMES GM_HAGS 'HwSchMode' 'Увімкнути HAGS' 'Апаратне планування GPU. Потрібне перезавантаження.' 'Так для нових відеокарт; вимкніть, якщо з''явилися ривки.' { Set-Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers' 'HwSchMode' 2 }
+P GAMES GM_MODE 'AutoGameModeEnabled' 'Увімкнути Game Mode' 'Віддає грі пріоритет над фоновими задачами.' 'Так.' {
+    $v = Get-RegValue 'HKCU:\Software\Microsoft\GameBar' 'AutoGameModeEnabled'
+    Act ($null -ne $v -and $v -ne 1) { Set-Reg 'HKCU:\Software\Microsoft\GameBar' 'AutoGameModeEnabled' 1 }
+}
+P GAMES GM_HAGS 'HwSchMode' 'Увімкнути HAGS' 'Апаратне планування GPU. Потрібне перезавантаження.' 'Так для нових відеокарт; вимкніть, якщо з''явилися ривки.' {
+    $k = 'HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers'
+    $v = Get-RegValue $k 'HwSchMode'
+    Act (-not ($v -eq 2 -or ($null -eq $v -and (Test-HagsOn)))) { Set-Reg $k 'HwSchMode' 2 }
+}
 P GAMES GM_WINDOW 'DirectXUser' 'Оптимізація віконних ігор' 'Сучасна модель показу кадрів для віконного режиму DirectX 10/11.' 'Так.' {
     $dx = 'HKCU:\Software\Microsoft\DirectX\UserGpuPreferences'
     $cur = [string](Get-RegValue $dx 'DirectXUserGlobalSettings')

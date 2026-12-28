@@ -9,6 +9,8 @@
 #     Set-ExecutionPolicy -Scope Process Bypass; .\WinGeHi_uk.ps1
 # =====================================================================
 
+param([string]$JobFile)
+trap { Add-Type -AssemblyName PresentationFramework; [void][Windows.MessageBox]::Show("$_`n$($_.InvocationInfo.PositionMessage)", 'WinGeHi'); break }
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 . (Join-Path $PSScriptRoot 'App\Core\Strings.ps1')
 
@@ -17,6 +19,15 @@
 # ---------------------------------------------------------------------
 if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     Write-Host (Tr 'errAdmin') -ForegroundColor Red
+    Read-Host (Tr 'pressEnter') | Out-Null
+    Exit
+}
+
+# Один екземпляр GUI: запобігає двом водієм одночасно.
+$alreadyRunning = $false
+$script:WinGeHiMutex = New-Object System.Threading.Mutex($false, 'Global\WinGeHi_GUI', [ref]$alreadyRunning)
+if ($alreadyRunning) {
+    Write-Host 'WinGeHi вже відкритий.' -ForegroundColor Red
     Read-Host (Tr 'pressEnter') | Out-Null
     Exit
 }
@@ -30,7 +41,6 @@ $ReportDir  = Join-Path $Root 'Data\Reports'
 $null = New-Item -ItemType Directory -Path $BackupRoot, $LogDir, $ReportDir -Force
 $SearchDirs = @($BackupRoot, $Root, $DataDir) + $OldDirs | Select-Object -Unique
 
-$script:GuidRx = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}'
 $script:Scan = $false; $script:Pending = 0; $script:Skipped = 0
 $script:RunDone = $false; $script:RecallOn = $false
 
@@ -44,23 +54,14 @@ $script:RunDone = $false; $script:RecallOn = $false
 . (Join-Path $Root 'App\Features\Uac.ps1')
 . (Join-Path $Root 'App\Features\Programs.ps1')
 . (Join-Path $Root 'App\UI\Gui.ps1')
+. (Join-Path $Root 'App\UI\Progress.ps1')
+
+if ($JobFile) { Invoke-Job $JobFile; return }
 
 # ---------------------------------------------------------------------
 #  Головний цикл
 # ---------------------------------------------------------------------
-while ($true) {
-    $script:RunDone = $false
-    $script:GuiSel = $null
-    $action = Show-Gui
-    if ($action -eq 'exit') { break }
-    $script:OnSetup = ($action -eq 'setup')
-    if ($action -eq 'setup') { Invoke-Setup $script:SetupKeys; continue }
-    if ($action -eq 'install') { Install-Apps $script:InstallIds; $script:ReturnPage = 'apps'; continue }
-    if ($action -eq 'uninstall') { Uninstall-App $script:UninstallTarget; $script:ReturnPage = 'remove'; continue }
-    if ($action -eq 'apply') {
-        if ($script:GuiRevert) { Invoke-Revert $script:GuiRevert }
-        # only reverting: do not run the base tweaks again
-        if ($script:GuiSel -or -not $script:GuiRevert) { Invoke-Optimize }
-    } else { Invoke-Restore }
-    if ($script:RunDone -and -not (Ask-Finish)) { break }
-}
+# Усі інтерактивні операції запускаються з постійного головного вікна.
+# Show-Progress лишається як сумісний legacy helper, але GUI більше його не викликає.
+$script:GuiSel = $null
+[void](Show-Gui)

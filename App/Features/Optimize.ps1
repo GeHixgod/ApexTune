@@ -6,13 +6,15 @@
 }
 
 function Do-Step([string]$Key) {
-    if ($script:T[$Key] -ne 1) { return }
+    if ($script:T[$Key] -ne 1 -or $script:Cancelled) { return }
+    if (-not (Wait-JobControl)) { $script:Cancelled = $true; return }
+    [Console]::Out.WriteLine("##P|$($script:Num)|$($script:Total)|RUN|$(Tr "q_$Key")"); [Console]::Out.Flush()
     Log "> $(Tr "q_$Key")" 'Cyan'
-    Begin-Group
     $script:CurrentItem = $Key
-    try { $null = & $Blocks[$Key] } catch { Log (Tr 'warnStep' ($_.Exception.Message)) 'Red' }
+    try { & $Blocks[$Key] | Out-Host } catch { Log (Tr 'warnStep' ($_.Exception.Message)) 'Red' }
     $script:CurrentItem = ''
-    End-Group
+    $script:Num++
+    [Console]::Out.WriteLine("##P|$($script:Num)|$($script:Total)|DONE|$(Tr "q_$Key")"); [Console]::Out.Flush()
 }
 
 # ---------------------------------------------------------------------
@@ -42,8 +44,10 @@ function Invoke-Optimize {
     }
 
     $script:T = @{}
-    foreach ($i in $Items) { $script:T[$i.K] = [int]($i.K -in $script:GuiSel) }
-    $skipped = @($Items | Where-Object { $Applied[$_.K] })
+    foreach ($i in $Items) { $script:T[$i.K] = [int]($i.K -in $script:GuiSel -and -not $Applied[$i.K]) }
+    $script:Total = @($script:T.Values | Where-Object { $_ -eq 1 }).Count
+    $script:Num = 0
+    if (-not $script:Total) { Log 'Усе вибране вже застосовано.'; return }
 
     Clear-Host
     Log (Tr 'startLog' 'GUI (UA)') 'Yellow'

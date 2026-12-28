@@ -172,6 +172,7 @@ function Invoke-SetupStep($Step) {
                 $p = if ($rel -match '2005') { @('/Q') }
                      elseif ($rel -match '2008') { @('/q') }
                      elseif ($rel -match '2010') { @('/q', '/norestart') }
+                     elseif ($rel -match '2012|2013') { @('/q', '/norestart') }
                      else { @('/install', '/quiet', '/norestart') }
                 Start-Installer $f.FullName $p
             }
@@ -181,16 +182,21 @@ function Invoke-SetupStep($Step) {
 
 function Invoke-Setup([string[]]$Keys) {
     $script:LogPath = Join-Path $LogDir "WinGeHi_setup_$(Get-Date -Format 'yyyyMMdd_HHmmss').txt"
-    foreach ($s in $SetupSteps) {
-        if ($s.K -notin $Keys) { continue }
+    $selected = @($SetupSteps | Where-Object { $_.K -in $Keys })
+    $total = $selected.Count; $done = 0
+    foreach ($s in $selected) {
+        if (-not (Wait-JobControl)) { break }
+        [Console]::Out.WriteLine("##P|$done|$total|RUN|$($s.T)"); [Console]::Out.Flush()
         try { Invoke-SetupStep $s } catch { Log "    Помилка: $($_.Exception.Message)" 'Red' }
+        $done++
+        [Console]::Out.WriteLine("##P|$done|$total|DONE|$($s.T)"); [Console]::Out.Flush()
     }
-    Read-Host 'Готово. Натисніть Enter, щоб повернутися у вікно' | Out-Null
 
+    if (Test-Path -LiteralPath "$($script:Ctl).cancel") { return }
     # once every step has been run, suggest moving on to the tweaks
     $script:DoneSteps = @(@($script:DoneSteps) + $Keys | Where-Object { $_ } | Select-Object -Unique)
     if ($script:DoneSteps.Count -ge $SetupSteps.Count) {
-        $msg = "Усі кроки першого старту запущено. Перевірте в консолі, чи не було помилок.`n`nРадимо перезавантажити ПК, а потім налаштувати Windows твіками WinGeHi.`n`nПерейти до твіків зараз?"
+        $msg = "Усі кроки першого старту запущено. Перевірте в консолі, чи не було помилок.`n`nРадимо перезавантажити ПК, а потім налаштувати Windows твіками WinGeHi.`n`nПерейти до твиків зараз?"
         if ([Windows.MessageBox]::Show($msg, 'WinGeHi', 'YesNo', 'Information') -eq 'Yes') { $script:OnSetup = $false }
         $script:DoneSteps = @()
     }
