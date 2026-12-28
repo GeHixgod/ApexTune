@@ -7,7 +7,7 @@ $Blocks = @{
         Act $true {
             Set-Reg 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore' 'SystemRestorePointCreationFrequency' 0 -NoUndo
             Enable-ComputerRestore -Drive "$env:SystemDrive" -ErrorAction SilentlyContinue
-            Checkpoint-Computer -Description "Before WinGehi optimization" -RestorePointType MODIFY_SETTINGS -ErrorAction Stop
+            Checkpoint-Computer -Description "Before ApexTune optimization" -RestorePointType MODIFY_SETTINGS -ErrorAction Stop
         }
     }
 
@@ -321,7 +321,7 @@ $Blocks = @{
 
     'PCREPORT' = {
         Act $true {
-            $reportPath = Join-Path $ReportDir ("WinGeHi_PC_Report_{0}.txt" -f (Get-Date -Format 'yyyyMMdd_HHmmss'))
+            $reportPath = Join-Path $ReportDir ("ApexTune_PC_Report_{0}.txt" -f (Get-Date -Format 'yyyyMMdd_HHmmss'))
             $cpu = Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue | Select-Object -First 1
             $gpu = Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | ForEach-Object { $_.Name }
             $computer = Get-CimInstance Win32_ComputerSystem -ErrorAction Stop
@@ -332,7 +332,7 @@ $Blocks = @{
             $sysDrive = Get-PSDrive -Name $env:SystemDrive.TrimEnd(':') -ErrorAction SilentlyContinue
             $disks = Get-PhysicalDisk -ErrorAction SilentlyContinue | Select-Object FriendlyName, MediaType, HealthStatus, @{N='SizeGB';E={[math]::Round($_.Size/1GB,1)}}
             $lines = @(
-                'WinGeHi — звіт конфігурації ПК', ('Дата: {0}' -f (Get-Date)), ('Windows: {0}' -f $script:WinLabel),
+                'ApexTune — звіт конфігурації ПК', ('Дата: {0}' -f (Get-Date)), ('Windows: {0}' -f $script:WinLabel),
                 ('CPU: {0}' -f $cpu.Name), ('RAM: {0} GB (використання на момент звіту: {1}%)' -f $ram, $ramUsed), ('CPU load на момент звіту: {0}%' -f $cpuLoad), ('GPU: {0}' -f ($gpu -join '; ')),
                 ('Системний диск: вільно {0} GB' -f $(if ($sysDrive) {[math]::Round($sysDrive.Free/1GB,1)} else {'н/д'})),
                 ('Материнська плата: {0} {1}' -f (Get-CimInstance Win32_BaseBoard -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Manufacturer), (Get-CimInstance Win32_BaseBoard -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Product)),

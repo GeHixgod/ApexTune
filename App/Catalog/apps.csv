@@ -1,41 +1,41 @@
-﻿Group,Name,Id,Url,Icon
-Браузери,Zen,Zen-Team.Zen-Browser,https://zen-browser.app/download/
-Браузери,Helium,ImputNet.Helium,https://helium.computer/
-Браузери,Firefox,Mozilla.Firefox,https://www.mozilla.org/firefox/new/,https://www.google.com/s2/favicons?sz=64&domain=firefox.com
-Браузери,Chrome,Google.Chrome,https://www.google.com/chrome/,https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/google-chrome.png
-Браузери,Brave,Brave.Brave,https://brave.com/download/
-Архіватори,NanaZip,M2Team.NanaZip,https://github.com/M2Team/NanaZip/releases/latest,https://raw.githubusercontent.com/M2Team/NanaZip/main/Assets/NanaZip.png
-Архіватори,7-Zip,7zip.7zip,https://www.7-zip.org/download.html
-Архіватори,PeaZip,Giorgiotani.Peazip,https://peazip.github.io/
-Спілкування,Discord,Discord.Discord,https://discord.com/download
-Спілкування,Telegram,Telegram.TelegramDesktop,https://desktop.telegram.org/
-Медіа,VLC,VideoLAN.VLC,https://www.videolan.org/vlc/
-Медіа,mpv,shinchiro.mpv,https://mpv.io/installation/
-Медіа,Spotify,Spotify.Spotify,https://www.spotify.com/download/windows/
-Ігри,Steam,Valve.Steam,https://store.steampowered.com/about/
-Ігри,Epic Games,EpicGames.EpicGamesLauncher,https://store.epicgames.com/download
-Документи,Notepad++,Notepad++.Notepad++,https://notepad-plus-plus.org/downloads/
-Утиліти,ShareX,ShareX.ShareX,https://getsharex.com/
-Утиліти,qBittorrent,qBittorrent.qBittorrent,https://www.qbittorrent.org/download
-Фото та графіка,ImageGlass,DuongDieuPhap.ImageGlass,https://imageglass.org/
-Фото та графіка,IrfanView,IrfanSkiljan.IrfanView,https://www.irfanview.com/
-Фото та графіка,XnView MP,XnSoft.XnViewMP,https://www.xnview.com/en/xnviewmp/
-Фото та графіка,nomacs,nomacs.nomacs,https://nomacs.org/
-Фото та графіка,Paint.NET,dotPDN.PaintDotNet,https://www.getpaint.net/
-Медіа,OBS Studio,OBSProject.OBSStudio,https://obsproject.com/
-Медіа,Audacity,Audacity.Audacity,https://www.audacityteam.org/
-Медіа,HandBrake,HandBrake.HandBrake,https://handbrake.fr/
-Спілкування,Zoom,Zoom.Zoom,https://zoom.us/download
-Документи,LibreOffice,TheDocumentFoundation.LibreOffice,https://www.libreoffice.org/download/,https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/libreoffice.png
-Документи,SumatraPDF,SumatraPDF.SumatraPDF,https://www.sumatrapdfreader.org/
-Документи,Obsidian,Obsidian.Obsidian,https://obsidian.md/
-Утиліти,Everything,voidtools.Everything,https://www.voidtools.com/
-Утиліти,PowerToys,Microsoft.PowerToys,https://github.com/microsoft/PowerToys/releases/latest,https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/powertoys.png
-Утиліти,WizTree,AntibodySoftware.WizTree,https://diskanalyzer.com/
-Утиліти,Rufus,Rufus.Rufus,https://rufus.ie/
-Утиліти,CrystalDiskInfo,CrystalDewWorld.CrystalDiskInfo,https://crystalmark.info/en/software/crystaldiskinfo/
-Утиліти,HWiNFO,REALiX.HWiNFO,https://www.hwinfo.com/download/
-Утиліти,LocalSend,LocalSend.LocalSend,https://localsend.org/
-Утиліти,Bitwarden,Bitwarden.Bitwarden,https://bitwarden.com/download/
-Утиліти,KeePassXC,KeePassXCTeam.KeePassXC,https://keepassxc.org/download/
-Фото та графіка,FlyPhotos,riyasy.FlyPhotos,https://github.com/riyasy/FlyPhotos/releases/latest,none
+﻿Group,Name,Id,Url,Icon,Repo
+Браузери,Zen,Zen-Team.Zen-Browser,https://zen-browser.app/download/,,https://github.com/zen-browser/desktop
+Браузери,Helium,ImputNet.Helium,https://helium.computer/,,https://github.com/imputnet/helium
+Браузери,Firefox,Mozilla.Firefox,https://www.mozilla.org/firefox/new/,https://www.google.com/s2/favicons?sz=64&domain=firefox.com,https://github.com/mozilla-firefox/firefox
+Браузери,Chrome,Google.Chrome,https://www.google.com/chrome/,https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/google-chrome.png,
+Браузери,Brave,Brave.Brave,https://brave.com/download/,,https://github.com/brave/brave-browser
+Архіватори,NanaZip,M2Team.NanaZip,https://github.com/M2Team/NanaZip/releases/latest,https://raw.githubusercontent.com/M2Team/NanaZip/main/Assets/NanaZip.png,https://github.com/M2Team/NanaZip
+Архіватори,7-Zip,7zip.7zip,https://www.7-zip.org/download.html,,https://github.com/ip7z/7zip
+Архіватори,PeaZip,Giorgiotani.Peazip,https://peazip.github.io/,,https://github.com/peazip/PeaZip
+Спілкування,Discord,Discord.Discord,https://discord.com/download,,
+Спілкування,Telegram,Telegram.TelegramDesktop,https://desktop.telegram.org/,,https://github.com/telegramdesktop/tdesktop
+Медіа,VLC,VideoLAN.VLC,https://www.videolan.org/vlc/,,https://github.com/videolan/vlc
+Медіа,mpv,shinchiro.mpv,https://mpv.io/installation/,,https://github.com/mpv-player/mpv
+Медіа,Spotify,Spotify.Spotify,https://www.spotify.com/download/windows/,,
+Ігри,Steam,Valve.Steam,https://store.steampowered.com/about/,,
+Ігри,Epic Games,EpicGames.EpicGamesLauncher,https://store.epicgames.com/download,,
+Документи,Notepad++,Notepad++.Notepad++,https://notepad-plus-plus.org/downloads/,,https://github.com/notepad-plus-plus/notepad-plus-plus
+Утиліти,ShareX,ShareX.ShareX,https://getsharex.com/,,https://github.com/ShareX/ShareX
+Утиліти,qBittorrent,qBittorrent.qBittorrent,https://www.qbittorrent.org/download,,https://github.com/qbittorrent/qBittorrent
+Фото та графіка,ImageGlass,DuongDieuPhap.ImageGlass,https://imageglass.org/,,https://github.com/d2phap/ImageGlass
+Фото та графіка,IrfanView,IrfanSkiljan.IrfanView,https://www.irfanview.com/,,
+Фото та графіка,XnView MP,XnSoft.XnViewMP,https://www.xnview.com/en/xnviewmp/,,
+Фото та графіка,nomacs,nomacs.nomacs,https://nomacs.org/,,https://github.com/nomacs/nomacs
+Фото та графіка,Paint.NET,dotPDN.PaintDotNet,https://www.getpaint.net/,,
+Медіа,OBS Studio,OBSProject.OBSStudio,https://obsproject.com/,,https://github.com/obsproject/obs-studio
+Медіа,Audacity,Audacity.Audacity,https://www.audacityteam.org/,,https://github.com/audacity/audacity
+Медіа,HandBrake,HandBrake.HandBrake,https://handbrake.fr/,,https://github.com/HandBrake/HandBrake
+Спілкування,Zoom,Zoom.Zoom,https://zoom.us/download,,
+Документи,LibreOffice,TheDocumentFoundation.LibreOffice,https://www.libreoffice.org/download/,https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/libreoffice.png,https://github.com/LibreOffice/core
+Документи,SumatraPDF,SumatraPDF.SumatraPDF,https://www.sumatrapdfreader.org/,,https://github.com/sumatrapdfreader/sumatrapdf
+Документи,Obsidian,Obsidian.Obsidian,https://obsidian.md/,,
+Утиліти,Everything,voidtools.Everything,https://www.voidtools.com/,,
+Утиліти,PowerToys,Microsoft.PowerToys,https://github.com/microsoft/PowerToys/releases/latest,https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/powertoys.png,https://github.com/microsoft/PowerToys
+Утиліти,WizTree,AntibodySoftware.WizTree,https://diskanalyzer.com/,,
+Утиліти,Rufus,Rufus.Rufus,https://rufus.ie/,,https://github.com/pbatard/rufus
+Утиліти,CrystalDiskInfo,CrystalDewWorld.CrystalDiskInfo,https://crystalmark.info/en/software/crystaldiskinfo/,,https://github.com/hiyohiyo/CrystalDiskInfo
+Утиліти,HWiNFO,REALiX.HWiNFO,https://www.hwinfo.com/download/,,
+Утиліти,LocalSend,LocalSend.LocalSend,https://localsend.org/,,https://github.com/localsend/localsend
+Утиліти,Bitwarden,Bitwarden.Bitwarden,https://bitwarden.com/download/,,https://github.com/bitwarden/clients
+Утиліти,KeePassXC,KeePassXCTeam.KeePassXC,https://keepassxc.org/download/,,https://github.com/keepassxreboot/keepassxc
+Фото та графіка,FlyPhotos,riyasy.FlyPhotos,https://github.com/riyasy/FlyPhotos/releases/latest,none,https://github.com/riyasy/FlyPhotos

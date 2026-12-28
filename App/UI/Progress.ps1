@@ -12,15 +12,12 @@ function Invoke-Job([string]$File) {
         $o.Show(); [void]$o.Activate()
         return $o
     }
-    function Show-Top([string]$Text, [string]$Buttons = 'OK') {
-        $o = New-TopOwner
-        try { [Windows.MessageBox]::Show($o, $Text, 'WinGeHi', $Buttons, 'Question') } finally { $o.Close() }
-    }
+    function Show-Top([string]$Text, [string]$Buttons = 'OK') { Show-Msg $Text 'ApexTune' $Buttons 'Question' }
     function Read-Host([string]$Prompt) {
         if ($Prompt -match 'атисніть|Press') { [void](Show-Top $Prompt); return '' }
         $null = (New-TopOwner).Close()
-        if ($Prompt -match 'Ваш вибір') { return [Microsoft.VisualBasic.Interaction]::InputBox("$Prompt (номер зі списку у вікні прогресу)", 'WinGeHi') }
-        $a = [Microsoft.VisualBasic.Interaction]::InputBox($Prompt, 'WinGeHi', '1')
+        if ($Prompt -match 'Ваш вибір') { return [Microsoft.VisualBasic.Interaction]::InputBox("$Prompt (номер зі списку у вікні прогресу)", 'ApexTune') }
+        $a = [Microsoft.VisualBasic.Interaction]::InputBox($Prompt, 'ApexTune', '1')
         if (-not $a) { throw 'Скасовано користувачем' }
         return $a
     }
@@ -37,6 +34,7 @@ function Invoke-Job([string]$File) {
             [Console]::Out.WriteLine("##P|1|1|DONE|$label"); [Console]::Out.Flush()
         }
         'restore'   { Invoke-Restore $job.Backup }
+        'revert'    { Invoke-Revert ([string[]]$job.Revert) }
         'apply' {
             $script:GuiSel = @($job.Sel | Where-Object { $_ })
             if ($job.Revert) { Invoke-Revert ([string[]]$job.Revert) }
@@ -46,13 +44,13 @@ function Invoke-Job([string]$File) {
 }
 
 function Show-Progress($Job) {
-    $file = Join-Path $env:TEMP "WinGeHi_job_$PID.xml"
+    $file = Join-Path $env:TEMP "ApexTune_job_$PID.xml"
     $out = "$file.log"
     Remove-Item "$file*" -Force -ErrorAction SilentlyContinue
     $Job | Export-Clixml -LiteralPath $file
     [xml]$x = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="WinGeHi: виконання" Width="820" Height="560" WindowStartupLocation="CenterScreen" Background="#0E1014" Foreground="#ECEEF2">
+        Title="ApexTune: виконання" Width="820" Height="560" WindowStartupLocation="CenterScreen" Background="#0E1014" Foreground="#ECEEF2">
   <Window.Resources>
     <Style TargetType="Button">
       <Setter Property="Foreground" Value="#F1F5F9"/><Setter Property="Background" Value="#252D3A"/>
@@ -65,10 +63,10 @@ function Show-Progress($Job) {
       <Grid>
         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
         <Border Width="42" Height="42" CornerRadius="12" Background="#1D5737" VerticalAlignment="Center">
-          <TextBlock Text="W" FontSize="25" FontWeight="Bold" Foreground="#8BE0A8" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          <TextBlock Text="A" FontSize="25" FontWeight="Bold" Foreground="#8BE0A8" HorizontalAlignment="Center" VerticalAlignment="Center"/>
         </Border>
         <StackPanel Grid.Column="1" Margin="13,0,0,0" VerticalAlignment="Center">
-          <TextBlock Text="WinGeHi" FontSize="19" FontWeight="Bold"/>
+          <TextBlock Text="ApexTune" FontSize="19" FontWeight="Bold"/>
           <TextBlock Text="Центр виконання завдань" Foreground="#8793A5" FontSize="12"/>
         </StackPanel>
         <TextBlock x:Name="Percent" Grid.Column="2" Text="0%" FontSize="24" FontWeight="Bold" Foreground="#65D995" VerticalAlignment="Center"/>
@@ -89,7 +87,7 @@ function Show-Progress($Job) {
     $w = [Windows.Markup.XamlReader]::Load((New-Object Xml.XmlNodeReader $x))
     $u = @{}; foreach ($n in 'Step', 'Bar', 'Percent', 'Pause', 'Stop', 'Out') { $u[$n] = $w.FindName($n) }
     if ($Job.Action -ne 'apply') { $u.Pause.IsEnabled = $false; $u.Stop.IsEnabled = $false }
-    $proc = Start-Process powershell.exe -NoNewWindow -PassThru -RedirectStandardOutput $out -RedirectStandardError "$file.err" -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $Root 'WinGeHi_uk.ps1')`" -JobFile `"$file`""
+    $proc = Start-Process powershell.exe -NoNewWindow -PassThru -RedirectStandardOutput $out -RedirectStandardError "$file.err" -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $Root 'ApexTune.ps1')`" -JobFile `"$file`""
     $st = @{ Pos = 0; Rest = ''; Done = $false }
     $read = {
         if (-not (Test-Path -LiteralPath $out)) { return }

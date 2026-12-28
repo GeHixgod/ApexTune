@@ -26,7 +26,7 @@ function Invoke-Optimize {
         return
     }
     $TS = Get-Date -Format "yyyyMMdd_HHmmss"
-    $script:LogPath   = Join-Path $LogDir "WinGeHi_log_$TS.txt"
+    $script:LogPath   = Join-Path $LogDir "ApexTune_log_$TS.txt"
     $BackupDir        = Join-Path $BackupRoot "Backup_$TS"
     $script:UndoPath  = Join-Path $BackupDir "undo.csv"
     New-Item -ItemType Directory -Path $BackupDir -Force | Out-Null

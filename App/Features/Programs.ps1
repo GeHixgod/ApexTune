@@ -1,4 +1,4 @@
-﻿# WinGeHi 0.7: вкладки «Програми» та «Видалення»
+﻿# ApexTune 2026.12.0: вкладки «Програми» та «Видалення»
 $script:AppList = @(Import-Csv -LiteralPath (Join-Path $Root 'App\Catalog\apps.csv') -Encoding UTF8)
 
 # Значок 28x28; поки картинки немає, видно першу літеру
@@ -77,10 +77,68 @@ function Get-LocalIcon($App) {
 # explorer.exe відкриває сайт без прав адміністратора
 function Open-AppSite($App) { Log "    Відкриваю сайт: $($App.Url)" 'Yellow'; Start-Process explorer.exe $App.Url }
 
+# Повертає шлях до робочого winget або $null
+function Get-WingetPath {
+    $paths = @((Get-Command winget.exe -ErrorAction SilentlyContinue).Source,
+               (Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\winget.exe'))
+    $pkg = Get-AppxPackage Microsoft.DesktopAppInstaller -ErrorAction SilentlyContinue | Select-Object -Last 1
+    if ($pkg) { $paths += Join-Path $pkg.InstallLocation 'winget.exe' }
+    foreach ($p in $paths) {
+        if (-not $p -or -not (Test-Path -LiteralPath $p)) { continue }
+        try { $null = & $p --version 2>$null; if ($LASTEXITCODE -eq 0) { return $p } } catch { }
+    }
+    return $null
+}
+
+# Три способи від найлегшого до найважчого; усі пакети лише від Microsoft
+function Install-Winget {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    $ways = [ordered]@{
+        'реєстрація вбудованого App Installer' = {
+            Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe -ErrorAction Stop
+        }
+        'модуль Microsoft.WinGet.Client' = {
+            Install-PackageProvider -Name NuGet -Force -ErrorAction Stop | Out-Null
+            Install-Module -Name Microsoft.WinGet.Client -Repository PSGallery -Force -ErrorAction Stop | Out-Null
+            Import-Module Microsoft.WinGet.Client -ErrorAction Stop
+            Repair-WinGetPackageManager -Force -Latest -ErrorAction Stop | Out-Null
+        }
+        'завантаження з GitHub Microsoft' = {
+            $tmp = Join-Path $env:TEMP ('ApexTune_winget_' + [guid]::NewGuid().ToString('N'))
+            New-Item -ItemType Directory -Path $tmp -Force | Out-Null
+            try {
+                $base = 'https://github.com/microsoft/winget-cli/releases/latest/download'
+                $bundle = Join-Path $tmp 'winget.msixbundle'
+                $zip = Join-Path $tmp 'deps.zip'
+                Invoke-WebRequest "$base/Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle" -OutFile $bundle -UseBasicParsing -ErrorAction Stop
+                Invoke-WebRequest "$base/DesktopAppInstaller_Dependencies.zip" -OutFile $zip -UseBasicParsing -ErrorAction Stop
+                Expand-Archive -LiteralPath $zip -DestinationPath $tmp -Force
+                $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'x64' }
+                $deps = @(Get-ChildItem -LiteralPath (Join-Path $tmp $arch) -Filter *.appx | ForEach-Object { $_.FullName })
+                Add-AppxPackage -Path $bundle -DependencyPath $deps -ErrorAction Stop
+            } finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+        }
+    }
+    foreach ($name in $ways.Keys) {
+        if (-not (Wait-JobControl)) { return $null }
+        Log "  winget: $name..."
+        try { & $ways[$name] } catch { Log "    Не вдалося: $($_.Exception.Message)" 'DarkYellow' }
+        # реєстрація пакета буває не миттєвою
+        foreach ($try in 1..5) {
+            $path = Get-WingetPath
+            if ($path) { Log '  winget встановлено.' 'Green'; return $path }
+            Start-Sleep -Seconds 2
+        }
+    }
+    Log '  winget встановити не вдалося: відкрию офіційні сайти.' 'DarkYellow'
+    return $null
+}
+
 function Install-Apps([string[]]$Ids) {
-    $script:LogPath = Join-Path $Root "WinGeHi_apps_$(Get-Date -Format 'yyyyMMdd_HHmmss').txt"
-    $winget = Get-Command winget.exe -ErrorAction SilentlyContinue
+    $script:LogPath = Join-Path $Root "ApexTune_apps_$(Get-Date -Format 'yyyyMMdd_HHmmss').txt"
     $selected = @($script:AppList | Where-Object { $_.Id -in $Ids })
+    $winget = Get-WingetPath
+    if (-not $winget -and @($selected | Where-Object { $_.Name -ne 'Spotify' })) { $winget = Install-Winget }
     $total = $selected.Count; $done = 0
     foreach ($app in $selected) {
         if (-not (Wait-JobControl)) { break }
@@ -91,7 +149,7 @@ function Install-Apps([string[]]$Ids) {
             if (-not $winget -or $app.Name -eq 'Spotify') {
                 Open-AppSite $app
             } else {
-                & $winget.Source install --id $app.Id -e --source winget --accept-source-agreements --accept-package-agreements
+                & $winget install --id $app.Id -e --source winget --accept-source-agreements --accept-package-agreements
                 if ($LASTEXITCODE -eq 0) { Log '    Готово.' 'Green' }
                 elseif ($LASTEXITCODE -in -1978335189, -1978335135) { Log '    Вже встановлено.' 'DarkGray' }
                 else { Log "    winget: код $LASTEXITCODE." 'DarkYellow'; Open-AppSite $app }
@@ -112,7 +170,7 @@ function Get-InstalledApps {
 }
 
 function Uninstall-App($App) {
-    $script:LogPath = Join-Path $Root "WinGeHi_uninstall_$(Get-Date -Format 'yyyyMMdd_HHmmss').txt"
+    $script:LogPath = Join-Path $Root "ApexTune_uninstall_$(Get-Date -Format 'yyyyMMdd_HHmmss').txt"
     Log "> Видалення: $($App.DisplayName)" 'Cyan'
     try {
         $cmd = [Environment]::ExpandEnvironmentVariables($App.UninstallString).Trim()
@@ -139,7 +197,7 @@ function Initialize-AppPages($Window, $AppsPanel, $RemovePanel) {
     $script:Shell = New-Object -ComObject WScript.Shell
     $script:Links = @(Get-ChildItem -Path "$env:ProgramData\Microsoft\Windows\Start Menu", "$env:APPDATA\Microsoft\Windows\Start Menu" -Filter *.lnk -File -Recurse -ErrorAction SilentlyContinue)
     $note = New-Object Windows.Controls.TextBlock
-    $note.Text = if (Get-Command winget.exe -ErrorAction SilentlyContinue) { 'Встановлення через winget. Позначаючи програми, ви приймаєте їхні ліцензії та умови джерела winget.' } else { 'winget не знайдено: замість встановлення відкриються офіційні сайти.' }
+    $note.Text = if (Get-Command winget.exe -ErrorAction SilentlyContinue) { 'Встановлення через winget. Позначаючи програми, ви приймаєте їхні ліцензії та умови джерела winget.' } else { 'winget не знайдено: перед встановленням програм він завантажиться з Microsoft (потрібен інтернет).' }
     $note.TextWrapping = 'Wrap'; $note.Margin = '0,0,0,10'
     [void]$AppsPanel.Children.Add($note)
     foreach ($group in $script:AppList | Group-Object Group) {
@@ -154,8 +212,29 @@ function Initialize-AppPages($Window, $AppsPanel, $RemovePanel) {
             [void]$row.Children.Add((New-IconTile $app.Name (Get-WebIcon $app)))
             $name = New-Object Windows.Controls.TextBlock
             $name.Text = $app.Name; $name.VerticalAlignment = 'Center'
-            [void]$row.Children.Add($name)
-            $c.Content = $row; $c.Width = 220; $c.Foreground = $Window.Foreground; $c.Uid = $app.Id
+            $open = $app.Repo -ne ''
+            $info = New-Object Windows.Controls.StackPanel
+            $info.Width = 118; $info.VerticalAlignment = 'Center'
+            $name.TextWrapping = 'Wrap'
+            [void]$info.Children.Add($name)
+            if ($open) {
+                $badge = New-Object Windows.Controls.Border
+                $badge.Background = '#173324'; $badge.CornerRadius = '4'; $badge.Padding = '5,0'; $badge.HorizontalAlignment = 'Left'; $badge.Margin = '0,3,0,0'
+                $mark = New-Object Windows.Controls.TextBlock
+                $mark.Text = '</> Open Source'; $mark.FontSize = 10.5; $mark.Foreground = '#6EE7A0'
+                $badge.Child = $mark
+                [void]$info.Children.Add($badge)
+            }
+            [void]$row.Children.Add($info)
+            $link = New-Object Windows.Controls.Button
+            $link.Content = if ($open) { 'GitHub ↗' } else { 'Сайт ↗' }
+            $link.Tag = if ($open) { $app.Repo } else { $app.Url }
+            $link.ToolTip = $link.Tag
+            $link.FontSize = 11.5; $link.Padding = '8,4'; $link.Margin = '0'; $link.VerticalAlignment = 'Center'
+            # explorer.exe відкриває браузер без прав адміністратора
+            $link.Add_Click({ Start-Process explorer.exe $this.Tag })
+            [void]$row.Children.Add($link)
+            $c.Content = $row; $c.Width = 320; $c.Margin = '0,0,8,8'; $c.Foreground = $Window.Foreground; $c.Uid = $app.Id
             $script:AppBoxes += $c
             [void]$wrap.Children.Add($c)
         }
@@ -165,8 +244,8 @@ function Initialize-AppPages($Window, $AppsPanel, $RemovePanel) {
     $btn.Content = 'Встановити вибрані'; $btn.HorizontalAlignment = 'Left'; $btn.Margin = '0,8,0,0'
     $btn.Add_Click({
         $ids = @($script:AppBoxes | Where-Object { $_.IsChecked } | ForEach-Object { $_.Uid })
-        if (-not $ids) { [Windows.MessageBox]::Show('Позначте хоча б одну програму.', 'WinGeHi') | Out-Null; return }
-        if ([Windows.MessageBox]::Show("Встановити вибрані програми: $($ids.Count)?", 'WinGeHi', 'YesNo', 'Question') -ne 'Yes') { return }
+        if (-not $ids) { (Show-Msg ('Позначте хоча б одну програму.') ('ApexTune')) | Out-Null; return }
+        if ((Show-Msg ("Встановити вибрані програми: $($ids.Count)?") ('ApexTune') ('YesNo') ('Question')) -ne 'Yes') { return }
         if ($script:StartGuiJob) { & $script:StartGuiJob @{ Action = 'install'; Install = $ids } }
     })
     [void]$AppsPanel.Children.Add($btn)
@@ -204,7 +283,7 @@ function Initialize-AppPages($Window, $AppsPanel, $RemovePanel) {
     $del.Add_Click({
         if (-not $script:List.SelectedItem) { return }
         $a = $script:List.SelectedItem.Tag
-        if ([Windows.MessageBox]::Show("Видалити «$($a.DisplayName)»?`nЦю дію неможливо відкотити.`n`nБуде запущено з правами адміністратора:`n$($a.UninstallString)", 'WinGeHi', 'YesNo', 'Warning') -eq 'Yes') {
+        if ((Show-Msg ("Видалити «$($a.DisplayName)»?`nЦю дію неможливо відкотити.`n`nБуде запущено з правами адміністратора:`n$($a.UninstallString)") ('ApexTune') ('YesNo') ('Warning')) -eq 'Yes') {
             if ($script:StartGuiJob) { & $script:StartGuiJob @{ Action = 'uninstall'; Uninstall = $a } }
         }
     })

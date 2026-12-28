@@ -1,16 +1,16 @@
 ﻿#Requires -Version 5.1
 # =====================================================================
-#  WinGeHi 0.7 (UA) - збалансована оптимізація Windows 11
+#  ApexTune 2026.12.0 - збалансована оптимізація Windows 11
 #  0.6: ігрові налаштування, керування автозавантаженням через Windows Settings, розширене очищення кешу.
 #  Одноразові інструменти обслуговування запускаються лише вручну та можуть не мати відкату.
 #  Графічне вікно: позначте потрібні твіки та натисніть «Застосувати» або «Відкат змін»
 #
 #  Запуск у PowerShell від імені Адміністратора:
-#     Set-ExecutionPolicy -Scope Process Bypass; .\WinGeHi_uk.ps1
+#     Set-ExecutionPolicy -Scope Process Bypass; .\ApexTune.ps1
 # =====================================================================
 
 param([string]$JobFile)
-trap { Add-Type -AssemblyName PresentationFramework; [void][Windows.MessageBox]::Show("$_`n$($_.InvocationInfo.PositionMessage)", 'WinGeHi'); break }
+trap { Add-Type -AssemblyName PresentationFramework; [void][Windows.MessageBox]::Show("$_`n$($_.InvocationInfo.PositionMessage)", 'ApexTune'); break }
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 . (Join-Path $PSScriptRoot 'App\Core\Strings.ps1')
 
@@ -23,17 +23,24 @@ if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdenti
     Exit
 }
 
-# Один екземпляр GUI: запобігає двом водієм одночасно.
-$alreadyRunning = $false
-$script:WinGeHiMutex = New-Object System.Threading.Mutex($false, 'Global\WinGeHi_GUI', [ref]$alreadyRunning)
-if ($alreadyRunning) {
-    Write-Host 'WinGeHi вже відкритий.' -ForegroundColor Red
-    Read-Host (Tr 'pressEnter') | Out-Null
-    Exit
+# Один екземпляр GUI. Фонові завдання (-JobFile) цю перевірку пропускають.
+# Третій параметр Mutex = createdNew: $true означає, що ми ПЕРШІ.
+if (-not $JobFile) {
+    $createdNew = $false
+    $script:ApexTuneMutex = New-Object System.Threading.Mutex($false, 'Global\ApexTune_GUI', [ref]$createdNew)
+    if (-not $createdNew) {
+        # консоль прихована, тому Read-Host тут завис би невидимим
+        Add-Type -AssemblyName PresentationFramework
+        [void][Windows.MessageBox]::Show('ApexTune уже запущений. Якщо вікна не видно, завершіть процес PowerShell у диспетчері завдань або перезавантажте ПК.', 'ApexTune')
+        Exit
+    }
 }
 
-$DataDir    = Join-Path $env:ProgramData 'WinGeHi'
-$OldDirs    = @((Join-Path $env:ProgramData 'GeHi-Optimizer'))
+$AppVersion = '2026.12.0'
+$DataDir    = Join-Path $env:ProgramData 'ApexTune'
+# резервні копії, зроблені під старою назвою (WinGeHi), теж мають знаходитися
+$OldDirs    = @((Join-Path $env:ProgramData 'GeHi-Optimizer'), (Join-Path $env:ProgramData 'WinGeHi'), 'C:\WinGeHi\Data\Backups',
+                (Join-Path $PSScriptRoot '..\WinGeHi\Data\Backups'))
 $Root       = if ($PSScriptRoot) { $PSScriptRoot } else { $DataDir }
 $BackupRoot = Join-Path $Root 'Data\Backups'
 $LogDir     = Join-Path $Root 'Data\Logs'
@@ -53,6 +60,8 @@ $script:RunDone = $false; $script:RecallOn = $false
 . (Join-Path $Root 'App\Features\Setup.ps1')
 . (Join-Path $Root 'App\Features\Uac.ps1')
 . (Join-Path $Root 'App\Features\Programs.ps1')
+. (Join-Path $Root 'App\UI\Dialog.ps1')
+. (Join-Path $Root 'App\UI\UndoDialog.ps1')
 . (Join-Path $Root 'App\UI\Gui.ps1')
 . (Join-Path $Root 'App\UI\Progress.ps1')
 

@@ -111,7 +111,7 @@ function Invoke-SetupStep($Step) {
             if ($failed -eq 0) {
                 $msg = "Реєстр імпортовано. Тепер можна вмикати інтернет.`n`nЯкщо мережа не з'являється, виконайте крок 2 (драйвер мережі)."
                 Log '    Тепер можна вмикати інтернет.' 'Green'
-                [Windows.MessageBox]::Show($msg, 'WinGeHi', 'OK', 'Information') | Out-Null
+                (Show-Msg ($msg) ('ApexTune') ('OK') ('Information')) | Out-Null
             }
         }
         'LAN' {
@@ -157,7 +157,7 @@ function Invoke-SetupStep($Step) {
             $redist = $files | Where-Object Name -like 'directx*redist*.exe' | Select-Object -First 1
             if ($setup) { Start-Installer $setup.FullName @('/silent') }
             elseif ($redist) {
-                $tmp = Join-Path $env:TEMP 'WinGeHi_DirectX'
+                $tmp = Join-Path $env:TEMP 'ApexTune_DirectX'
                 New-Item -ItemType Directory -Path $tmp -Force | Out-Null
                 Start-Installer $redist.FullName @('/Q', "/T:`"$tmp`"")
                 Start-Installer (Join-Path $tmp 'DXSETUP.exe') @('/silent')
@@ -181,7 +181,7 @@ function Invoke-SetupStep($Step) {
 }
 
 function Invoke-Setup([string[]]$Keys) {
-    $script:LogPath = Join-Path $LogDir "WinGeHi_setup_$(Get-Date -Format 'yyyyMMdd_HHmmss').txt"
+    $script:LogPath = Join-Path $LogDir "ApexTune_setup_$(Get-Date -Format 'yyyyMMdd_HHmmss').txt"
     $selected = @($SetupSteps | Where-Object { $_.K -in $Keys })
     $total = $selected.Count; $done = 0
     foreach ($s in $selected) {
@@ -196,8 +196,8 @@ function Invoke-Setup([string[]]$Keys) {
     # once every step has been run, suggest moving on to the tweaks
     $script:DoneSteps = @(@($script:DoneSteps) + $Keys | Where-Object { $_ } | Select-Object -Unique)
     if ($script:DoneSteps.Count -ge $SetupSteps.Count) {
-        $msg = "Усі кроки першого старту запущено. Перевірте в консолі, чи не було помилок.`n`nРадимо перезавантажити ПК, а потім налаштувати Windows твіками WinGeHi.`n`nПерейти до твиків зараз?"
-        if ([Windows.MessageBox]::Show($msg, 'WinGeHi', 'YesNo', 'Information') -eq 'Yes') { $script:OnSetup = $false }
+        $msg = "Усі кроки першого старту запущено. Перевірте в консолі, чи не було помилок.`n`nРадимо перезавантажити ПК, а потім налаштувати Windows твіками ApexTune.`n`nПерейти до твиків зараз?"
+        if ((Show-Msg ($msg) ('ApexTune') ('YesNo') ('Information')) -eq 'Yes') { $script:OnSetup = $false }
         $script:DoneSteps = @()
     }
 }

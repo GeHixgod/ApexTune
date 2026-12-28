@@ -1,18 +1,18 @@
-﻿# Онлайн-запуск WinGeHi
+# Онлайн-запуск ApexTune
 # irm https://raw.githubusercontent.com/GeHixgod/WinGeHi/main/get.ps1 | iex
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 # Закріплено на реліз замість рухомої main. Змініть на свій тег.
 $Repo = 'GeHixgod/WinGeHi'
-$Tag  = 'v0.7'
+$Tag  = 'v2026.12.0'
 # SHA-256 збірки (опублікуйте .sha256 разом з тегом); порожньо = пропустити.
 $ExpectedSha256 = ''
 
-$dir = 'C:\WinGeHi'
+$dir = 'C:\ApexTune'
 $guid = [guid]::NewGuid().ToString('N')
-$zip = Join-Path $env:TEMP "WinGeHi_$guid.zip"
-$tmp = Join-Path $env:TEMP "WinGeHi_unzip_$guid"
+$zip = Join-Path $env:TEMP "ApexTune_$guid.zip"
+$tmp = Join-Path $env:TEMP "ApexTune_unzip_$guid"
 try {
     $url = "https://github.com/$Repo/archive/refs/tags/$Tag.zip"
     Write-Host "Завантаження $url ..."
@@ -28,7 +28,7 @@ try {
 
     if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force }
     Expand-Archive -LiteralPath $zip -DestinationPath $tmp -Force
-    if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }
+    # теку не видаляємо: у ній лежать резервні копії, журнали та ваші інсталятори
     New-Item -ItemType Directory -Path $dir -Force | Out-Null
     $src = (Get-ChildItem -LiteralPath $tmp -Directory | Select-Object -First 1).FullName
     Copy-Item -Path (Join-Path $src '*') -Destination $dir -Recurse -Force

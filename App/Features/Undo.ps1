@@ -80,16 +80,23 @@ function Get-RevertableKeys {
 
 # Undo only the chosen tweaks: newest changes first, so the oldest value wins
 function Invoke-Revert([string[]]$Keys) {
-    $script:LogPath = Join-Path $LogDir "WinGeHi_revert_$(Get-Date -Format 'yyyyMMdd_HHmmss').txt"
-    foreach ($journal in @(Get-UndoJournals)) {
+    $script:LogPath = Join-Path $LogDir "ApexTune_revert_$(Get-Date -Format 'yyyyMMdd_HHmmss').txt"
+    $journals = @(Get-UndoJournals)
+    $total = @($journals | ForEach-Object { Import-Csv -LiteralPath $_ -Encoding UTF8 } | Where-Object { $_.Item -and (Get-ItemKey $_) -in $Keys }).Count
+    $step = 0; $failed = 0
+    foreach ($journal in $journals) {
         $rows = @(Import-Csv -LiteralPath $journal -Encoding UTF8)
         $done = @()
         for ($n = $rows.Count - 1; $n -ge 0; $n--) {
             if (-not (Wait-JobControl)) { break }
             $r = $rows[$n]
             if (-not $r.Item -or (Get-ItemKey $r) -notin $Keys) { continue }
+            $label = Tr "q_$(Get-ItemKey $r)"
+            [Console]::Out.WriteLine("##P|$step|$total|RUN|$label"); [Console]::Out.Flush()
             try { Invoke-UndoRow $r; $done += $n }
-            catch { Write-Host (Tr 'uWarn' $r.Type $r.Target $r.Name ($_.Exception.Message)) -ForegroundColor DarkYellow }
+            catch { $failed++; Log (Tr 'uWarn' $r.Type $r.Target $r.Name ($_.Exception.Message)) 'DarkYellow' }
+            $step++
+            [Console]::Out.WriteLine("##P|$step|$total|DONE|$label"); [Console]::Out.Flush()
         }
         if ($done.Count -eq 0) { continue }
         # reverted entries leave the journal
@@ -97,8 +104,8 @@ function Invoke-Revert([string[]]$Keys) {
         if ($left) { $left | Export-Csv -LiteralPath $journal -NoTypeInformation -Encoding UTF8 }
         else { Remove-Item -LiteralPath $journal -Force }
     }
-    Write-Host ''
-    Write-Host 'Вибрані твіки відкочено. Перезавантажте ПК.' -ForegroundColor Green
+    if ($failed) { Log "Відкат завершено, не вдалося повернути записів: $failed. Вони лишилися в журналі." 'DarkYellow' }
+    else { Log 'Вибрані твіки відкочено. Перезавантажте ПК.' 'Green' }
     $script:RunDone = $true
 }
 
@@ -107,7 +114,7 @@ function Invoke-Revert([string[]]$Keys) {
 # ---------------------------------------------------------------------
 function Invoke-Restore([string]$Folder) {
     $script:RunDone = $false
-    $script:LogPath = Join-Path $LogDir "WinGeHi_restore_$(Get-Date -Format 'yyyyMMdd_HHmmss').txt"
+    $script:LogPath = Join-Path $LogDir "ApexTune_restore_$(Get-Date -Format 'yyyyMMdd_HHmmss').txt"
     $folders = @(Get-ChildItem -Path $SearchDirs -Directory -Filter 'Backup_*' -ErrorAction SilentlyContinue |
                  Where-Object { Test-Path (Join-Path $_.FullName 'undo.csv') } |
                  Sort-Object Name -Descending)

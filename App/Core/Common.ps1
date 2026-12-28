@@ -153,10 +153,10 @@ function Set-AdsOff {
 # Фактичний стан HAGS від графічного драйвера (коли в реєстрі немає значення)
 function Test-HagsOn {
     try {
-        if (-not ('WinGeHi.Hags' -as [type])) {
+        if (-not ('ApexTune.Hags' -as [type])) {
             Add-Type -TypeDefinition @'
 using System; using System.Runtime.InteropServices;
-namespace WinGeHi { public static class Hags {
+namespace ApexTune { public static class Hags {
   [StructLayout(LayoutKind.Sequential)] struct Info { public uint h; public uint lo; public int hi; public uint n; public int p; }
   [StructLayout(LayoutKind.Sequential)] struct List { public uint n; public IntPtr a; }
   [StructLayout(LayoutKind.Sequential)] struct Query { public uint h; public int type; public IntPtr data; public uint size; }
@@ -179,7 +179,7 @@ namespace WinGeHi { public static class Hags {
 }}
 '@
         }
-        return [WinGeHi.Hags]::On()
+        return [ApexTune.Hags]::On()
     } catch { return $false }
 }
 
