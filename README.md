@@ -9,7 +9,7 @@ PowerShell-скрипт із графічним вікном для налашт
 Без завантаження (потрібен інтернет), у PowerShell:
 
 ```powershell
-irm https://raw.githubusercontent.com/GeHixgod/WinGeHi/main/get.ps1 | iex
+irm https://raw.githubusercontent.com/GeHixgod/ApexTune/main/get.ps1 | iex
 ```
 
 Офлайн: завантажте репозиторій (**Code → Download ZIP**), розпакуйте та запустіть `Start.bat`.
@@ -20,7 +20,7 @@ irm https://raw.githubusercontent.com/GeHixgod/WinGeHi/main/get.ps1 | iex
 - Не всі дії відкочуються: видалення програм, OneDrive, очищення файлів та імпорт `.reg`.
 - Інсталяторів у репозиторії немає. Покладіть їх у папки `Setup` самі або скористайтеся сайтами, які відкриє скрипт.
 
-## 2026.12.0
+## 2026.12.1
 
 - Нова назва ApexTune, нова емблема, меню зверху, власні вікна підтверджень.
 - Версії тепер мають формат `YYYY.MM.PATCH`.

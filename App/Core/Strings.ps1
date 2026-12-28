@@ -7,7 +7,7 @@
     'recallNone'   = 'Recall: не виявлено на цьому ПК'
     'recallOn'     = 'Recall: виявлено, УВІМКНЕНО'
     'recallOffSt'  = 'Recall: виявлено, вимкнено'
-    'logHeader'    = 'ApexTune 2026.12.0, запуск {0}'
+    'logHeader'    = 'ApexTune 2026.12.1, запуск {0}'
     'warnReg'      = '  [!] Не вдалося записати {0}\{1} : {2}'
     'svcOff'       = '  служба {0} вимкнена'
     'warnSvc'      = '  [!] Служба {0}: {1}'

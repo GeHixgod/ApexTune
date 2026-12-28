@@ -1,4 +1,4 @@
-﻿# ApexTune 2026.12.0: вкладки «Програми» та «Видалення»
+﻿# ApexTune 2026.12.1: вкладки «Програми» та «Видалення»
 $script:AppList = @(Import-Csv -LiteralPath (Join-Path $Root 'App\Catalog\apps.csv') -Encoding UTF8)
 
 # Значок 28x28; поки картинки немає, видно першу літеру

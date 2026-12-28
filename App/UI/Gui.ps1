@@ -9,7 +9,7 @@ function Show-Gui {
     [xml]$xaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="ApexTune 2026.12.0" Width="1320" Height="860" MinWidth="980" MinHeight="620"
+        Title="ApexTune 2026.12.1" Width="1320" Height="860" MinWidth="980" MinHeight="620"
         WindowStartupLocation="CenterScreen" Background="#18181A" Foreground="#F3F3F4"
         FontFamily="Segoe UI" FontSize="15" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
   <Window.Resources>
