@@ -1,6 +1,6 @@
 ﻿#Requires -Version 5.1
 # =====================================================================
-#  WinGeHi 0.6.1 (UA) - збалансована оптимізація Windows 11
+#  WinGeHi 0.6 (UA) - збалансована оптимізація Windows 11
 #  0.6: ігрові налаштування, керування автозавантаженням через Windows Settings, розширене очищення кешу.
 #  Одноразові інструменти обслуговування запускаються лише вручну та можуть не мати відкату.
 #  Графічне вікно: позначте потрібні твіки та натисніть «Застосувати» або «Відкат змін»
@@ -21,7 +21,7 @@ $Strings = @{
     'recallNone'   = 'Recall: не виявлено на цьому ПК'
     'recallOn'     = 'Recall: виявлено, УВІМКНЕНО'
     'recallOffSt'  = 'Recall: виявлено, вимкнено'
-    'logHeader'    = 'WinGeHi 0.6.1 (UA), запуск {0}'
+    'logHeader'    = 'WinGeHi 0.6 (UA), запуск {0}'
     'warnReg'      = '  [!] Не вдалося записати {0}\{1} : {2}'
     'svcOff'       = '  служба {0} вимкнена'
     'warnSvc'      = '  [!] Служба {0}: {1}'
@@ -162,7 +162,7 @@ function Log([string]$Msg, [string]$Color = 'Gray') {
 }
 
 function Add-Undo([string]$Type, [string]$Target, [string]$Name = '', [string]$Kind = '', [string]$Old = '') {
-    [pscustomobject]@{ Type = $Type; Target = $Target; Name = $Name; Kind = $Kind; Old = $Old } |
+    [pscustomobject]@{ Type = $Type; Target = $Target; Name = $Name; Kind = $Kind; Old = $Old; Item = $script:CurrentItem } |
         Export-Csv -Path $script:UndoPath -Append -NoTypeInformation -Encoding UTF8
 }
 
@@ -1022,7 +1022,9 @@ function Do-Step([string]$Key) {
     if ($script:T[$Key] -ne 1) { return }
     Log "> $(Tr "q_$Key")" 'Cyan'
     Begin-Group
+    $script:CurrentItem = $Key
     try { $null = & $Blocks[$Key] } catch { Log (Tr 'warnStep' ($_.Exception.Message)) 'Red' }
+    $script:CurrentItem = ''
     End-Group
 }
 
@@ -1116,6 +1118,108 @@ function Invoke-Optimize {
     $script:RunDone = $true
 }
 
+function Invoke-UndoRow($r) {
+    switch ($r.Type) {
+
+        'reg' {
+            if ($r.Old -eq '<absent>') {
+                Remove-ItemProperty -LiteralPath $r.Target -Name $r.Name -ErrorAction SilentlyContinue
+            } else {
+                if (-not (Test-Path -LiteralPath $r.Target)) { New-Item -Path $r.Target -Force | Out-Null }
+                if ($r.Kind -eq 'DWord') { $v = [int]$r.Old }
+                elseif ($r.Kind -eq 'Binary') { [byte[]]$v = @($r.Old -split ',' | ForEach-Object { [byte]$_ }) }
+                else { $v = $r.Old }
+                Set-ItemProperty -LiteralPath $r.Target -Name $r.Name -Value $v -Type $r.Kind -ErrorAction Stop
+            }
+            Info (Tr 'uReg' $r.Target $r.Name)
+        }
+
+        'regkey' {
+            Remove-Item -LiteralPath $r.Target -Recurse -Force -ErrorAction SilentlyContinue
+            Info (Tr 'uKey' $r.Target)
+        }
+
+        'service' {
+            switch ($r.Old) {
+                'AutomaticDelayed' { sc.exe config $r.Target start= delayed-auto | Out-Null }
+                'Automatic'        { Set-Service -Name $r.Target -StartupType Automatic -ErrorAction Stop }
+                'Manual'           { Set-Service -Name $r.Target -StartupType Manual -ErrorAction Stop }
+                default            { }
+            }
+            Info (Tr 'uSvc' $r.Target $r.Old)
+        }
+
+        'task' {
+            Enable-ScheduledTask -TaskPath $r.Target -TaskName $r.Name -ErrorAction Stop | Out-Null
+            Info (Tr 'uTask' $r.Name)
+        }
+
+        'action' {
+            switch ($r.Target) {
+                'hibernate_on' { powercfg /hibernate on; Info (Tr 'uHib') }
+                'dynamictick'  { bcdedit /deletevalue disabledynamictick 2>$null | Out-Null; Info (Tr 'uTick') }
+                'powerplan'    { powercfg /setactive $r.Old; Info (Tr 'uPlan' $r.Old) }
+                'mmagent_on'   { Enable-MMAgent -MemoryCompression -ErrorAction Stop; Info (Tr 'uMM') }
+                'netpm'        { Enable-NetAdapterPowerManagement -Name $r.Name -NoRestart -ErrorAction Stop; Info (Tr 'uNet' $r.Name) }
+                'smb1srv_on'   { if (Ask-YN (Tr 'smbAsk')) { Set-SmbServerConfiguration -EnableSMB1Protocol $true -Force -ErrorAction Stop; Info (Tr 'smbOn') } else { Info (Tr 'smbKeep') } }
+                'firewall'     { $o = $r.Old -split ','; Set-NetFirewallProfile -Name $r.Name -Enabled $o[0] -DefaultInboundAction $o[1] -ErrorAction Stop }
+                'bcdtimer'     { bcdedit /set '{current}' $r.Name $r.Old | Out-Null }
+                'storesearch'  { icacls.exe $r.Name /remove:d '*S-1-1-0' | Out-Null }
+                'rstorage_on'  { Set-WindowsReservedStorageState -State Enabled -ErrorAction Stop | Out-Null }
+                'recall_on'    { Enable-WindowsOptionalFeature -Online -FeatureName Recall -NoRestart -ErrorAction Stop | Out-Null; Info (Tr 'uRecall') }
+                'wmi_power_on' {
+                    Get-CimInstance -Namespace root\wmi -ClassName MSPower_DeviceEnable -ErrorAction SilentlyContinue | ForEach-Object {
+                        $_.Enable = $true
+                        Set-CimInstance -InputObject $_ -ErrorAction SilentlyContinue
+                    }
+                    Info (Tr 'uWmi')
+                }
+                'smb1_on' {
+                    if (Ask-YN (Tr 'smbAsk')) {
+                        Enable-WindowsOptionalFeature -Online -FeatureName SMB1Protocol -NoRestart -ErrorAction Stop | Out-Null
+                        Info (Tr 'smbOn')
+                    } else { Info (Tr 'smbKeep') }
+                }
+            }
+        }
+    }
+}
+
+# Journals that hold changes of single tweaks (made by this version or newer)
+function Get-UndoJournals {
+    Get-ChildItem -Path $SearchDirs -Directory -Filter 'Backup_*' -ErrorAction SilentlyContinue |
+        Sort-Object Name -Descending |
+        ForEach-Object { Join-Path $_.FullName 'undo.csv' } |
+        Where-Object { Test-Path -LiteralPath $_ }
+}
+
+function Get-RevertableKeys {
+    Get-UndoJournals | ForEach-Object { Import-Csv -LiteralPath $_ -Encoding UTF8 } |
+        ForEach-Object { $_.Item } | Where-Object { $_ } | Select-Object -Unique
+}
+
+# Undo only the chosen tweaks: newest changes first, so the oldest value wins
+function Invoke-Revert([string[]]$Keys) {
+    foreach ($journal in @(Get-UndoJournals)) {
+        $rows = @(Import-Csv -LiteralPath $journal -Encoding UTF8)
+        $done = @()
+        for ($n = $rows.Count - 1; $n -ge 0; $n--) {
+            $r = $rows[$n]
+            if (-not $r.Item -or $r.Item -notin $Keys) { continue }
+            try { Invoke-UndoRow $r; $done += $n }
+            catch { Write-Host (Tr 'uWarn' $r.Type $r.Target $r.Name ($_.Exception.Message)) -ForegroundColor DarkYellow }
+        }
+        if ($done.Count -eq 0) { continue }
+        # reverted entries leave the journal
+        $left = @(for ($n = 0; $n -lt $rows.Count; $n++) { if ($n -notin $done) { $rows[$n] } })
+        if ($left) { $left | Export-Csv -LiteralPath $journal -NoTypeInformation -Encoding UTF8 }
+        else { Remove-Item -LiteralPath $journal -Force }
+    }
+    Write-Host ''
+    Write-Host 'Вибрані твіки відкочено. Перезавантажте ПК.' -ForegroundColor Green
+    $script:RunDone = $true
+}
+
 # ---------------------------------------------------------------------
 #  ВІДНОВЛЕННЯ (ВІДКАТ)
 # ---------------------------------------------------------------------
@@ -1142,74 +1246,8 @@ function Invoke-Restore {
     Write-Host (Tr 'undoing' $rows.Count $Dir) -ForegroundColor Cyan
 
     foreach ($r in $rows) {
-        try {
-            switch ($r.Type) {
-
-                'reg' {
-                    if ($r.Old -eq '<absent>') {
-                        Remove-ItemProperty -LiteralPath $r.Target -Name $r.Name -ErrorAction SilentlyContinue
-                    } else {
-                        if (-not (Test-Path -LiteralPath $r.Target)) { New-Item -Path $r.Target -Force | Out-Null }
-                        if ($r.Kind -eq 'DWord') { $v = [int]$r.Old }
-                        elseif ($r.Kind -eq 'Binary') { [byte[]]$v = @($r.Old -split ',' | ForEach-Object { [byte]$_ }) }
-                        else { $v = $r.Old }
-                        Set-ItemProperty -LiteralPath $r.Target -Name $r.Name -Value $v -Type $r.Kind -ErrorAction Stop
-                    }
-                    Info (Tr 'uReg' $r.Target $r.Name)
-                }
-
-                'regkey' {
-                    Remove-Item -LiteralPath $r.Target -Recurse -Force -ErrorAction SilentlyContinue
-                    Info (Tr 'uKey' $r.Target)
-                }
-
-                'service' {
-                    switch ($r.Old) {
-                        'AutomaticDelayed' { sc.exe config $r.Target start= delayed-auto | Out-Null }
-                        'Automatic'        { Set-Service -Name $r.Target -StartupType Automatic -ErrorAction Stop }
-                        'Manual'           { Set-Service -Name $r.Target -StartupType Manual -ErrorAction Stop }
-                        default            { }
-                    }
-                    Info (Tr 'uSvc' $r.Target $r.Old)
-                }
-
-                'task' {
-                    Enable-ScheduledTask -TaskPath $r.Target -TaskName $r.Name -ErrorAction Stop | Out-Null
-                    Info (Tr 'uTask' $r.Name)
-                }
-
-                'action' {
-                    switch ($r.Target) {
-                        'hibernate_on' { powercfg /hibernate on; Info (Tr 'uHib') }
-                        'dynamictick'  { bcdedit /deletevalue disabledynamictick 2>$null | Out-Null; Info (Tr 'uTick') }
-                        'powerplan'    { powercfg /setactive $r.Old; Info (Tr 'uPlan' $r.Old) }
-                        'mmagent_on'   { Enable-MMAgent -MemoryCompression -ErrorAction Stop; Info (Tr 'uMM') }
-                        'netpm'        { Enable-NetAdapterPowerManagement -Name $r.Name -NoRestart -ErrorAction Stop; Info (Tr 'uNet' $r.Name) }
-                        'smb1srv_on'   { if (Ask-YN (Tr 'smbAsk')) { Set-SmbServerConfiguration -EnableSMB1Protocol $true -Force -ErrorAction Stop; Info (Tr 'smbOn') } else { Info (Tr 'smbKeep') } }
-                        'firewall'     { $o = $r.Old -split ','; Set-NetFirewallProfile -Name $r.Name -Enabled $o[0] -DefaultInboundAction $o[1] -ErrorAction Stop }
-                        'bcdtimer'     { bcdedit /set '{current}' $r.Name $r.Old | Out-Null }
-                        'storesearch'  { icacls.exe $r.Name /remove:d '*S-1-1-0' | Out-Null }
-                        'rstorage_on'  { Set-WindowsReservedStorageState -State Enabled -ErrorAction Stop | Out-Null }
-                        'recall_on'    { Enable-WindowsOptionalFeature -Online -FeatureName Recall -NoRestart -ErrorAction Stop | Out-Null; Info (Tr 'uRecall') }
-                        'wmi_power_on' {
-                            Get-CimInstance -Namespace root\wmi -ClassName MSPower_DeviceEnable -ErrorAction SilentlyContinue | ForEach-Object {
-                                $_.Enable = $true
-                                Set-CimInstance -InputObject $_ -ErrorAction SilentlyContinue
-                            }
-                            Info (Tr 'uWmi')
-                        }
-                        'smb1_on' {
-                            if (Ask-YN (Tr 'smbAsk')) {
-                                Enable-WindowsOptionalFeature -Online -FeatureName SMB1Protocol -NoRestart -ErrorAction Stop | Out-Null
-                                Info (Tr 'smbOn')
-                            } else { Info (Tr 'smbKeep') }
-                        }
-                    }
-                }
-            }
-        } catch {
-            Write-Host (Tr 'uWarn' $r.Type $r.Target $r.Name ($_.Exception.Message)) -ForegroundColor DarkYellow
-        }
+        try { Invoke-UndoRow $r }
+        catch { Write-Host (Tr 'uWarn' $r.Type $r.Target $r.Name ($_.Exception.Message)) -ForegroundColor DarkYellow }
     }
 
     Write-Host ""
@@ -1323,9 +1361,15 @@ function Invoke-SetupStep($Step) {
             if (-not $files) { Log "    Немає .reg у Setup\$($Step.Dir)." 'DarkYellow'; return }
             $files | ForEach-Object { Log "    $($_.Name)" }
             if (-not (Ask-YN 'Імпортувати ці файли в реєстр (без відкату)')) { return }
+            $failed = 0
             foreach ($f in $files) {
                 reg.exe import "$($f.FullName)"
-                if ($LASTEXITCODE -ne 0) { Log "    Помилка імпорту: $($f.Name)" 'Red' }
+                if ($LASTEXITCODE -ne 0) { $failed++; Log "    Помилка імпорту: $($f.Name)" 'Red' }
+            }
+            if ($failed -eq 0) {
+                $msg = "Реєстр імпортовано. Тепер можна вмикати інтернет.`n`nЯкщо мережа не з'являється, виконайте крок 2 (драйвер мережі)."
+                Log '    Тепер можна вмикати інтернет.' 'Green'
+                [Windows.MessageBox]::Show($msg, 'WinGeHi', 'OK', 'Information') | Out-Null
             }
         }
         'LAN' {
@@ -1400,6 +1444,45 @@ function Invoke-Setup([string[]]$Keys) {
         try { Invoke-SetupStep $s } catch { Log "    Помилка: $($_.Exception.Message)" 'Red' }
     }
     Read-Host 'Готово. Натисніть Enter, щоб повернутися у вікно' | Out-Null
+
+    # once every step has been run, suggest moving on to the tweaks
+    $script:DoneSteps = @(@($script:DoneSteps) + $Keys | Where-Object { $_ } | Select-Object -Unique)
+    if ($script:DoneSteps.Count -ge $SetupSteps.Count) {
+        $msg = "Усі кроки першого старту запущено. Перевірте в консолі, чи не було помилок.`n`nРадимо перезавантажити ПК, а потім налаштувати Windows твіками WinGeHi.`n`nПерейти до твіків зараз?"
+        if ([Windows.MessageBox]::Show($msg, 'WinGeHi', 'YesNo', 'Information') -eq 'Yes') { $script:OnSetup = $false }
+        $script:DoneSteps = @()
+    }
+}
+
+# ---------------------------------------------------------------------
+#  Рівень сповіщень UAC (ті самі чотири положення, що й у повзунку Windows)
+# ---------------------------------------------------------------------
+$UacKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
+$UacLevels = @(
+    @{ Admin = 2; Desk = 1; T = 'Завжди сповіщати'; D = 'Найсуворіший: запит і від програм, і коли ви самі змінюєте налаштування.' },
+    @{ Admin = 5; Desk = 1; T = 'Лише коли програми вносять зміни (за замовчуванням)'; D = 'Рекомендовано для більшості.' },
+    @{ Admin = 5; Desk = 0; T = 'Те саме, але без затемнення екрана'; D = 'Трохи слабший захист: вікно запиту не ізольоване від інших програм.' },
+    @{ Admin = 0; Desk = 0; T = 'Ніколи не сповіщати'; D = 'Небезпечно: програми отримують права адміністратора без запиту.' }
+)
+
+function Get-UacLevel {
+    $a = Get-RegValue $UacKey 'ConsentPromptBehaviorAdmin'
+    $d = Get-RegValue $UacKey 'PromptOnSecureDesktop'
+    for ($n = 0; $n -lt $UacLevels.Count; $n++) {
+        if ($UacLevels[$n].Admin -eq $a -and $UacLevels[$n].Desk -eq $d) { return $n }
+    }
+    return -1
+}
+
+function Set-UacLevel([int]$Index) {
+    $dir = Join-Path $Root "Backup_$(Get-Date -Format 'yyyyMMdd_HHmmss')_uac"
+    New-Item -ItemType Directory -Path $dir -Force | Out-Null
+    $script:UndoPath = Join-Path $dir 'undo.csv'
+    $script:CurrentItem = 'UAC'
+    try {
+        Set-Reg $UacKey 'ConsentPromptBehaviorAdmin' $UacLevels[$Index].Admin
+        Set-Reg $UacKey 'PromptOnSecureDesktop' $UacLevels[$Index].Desk
+    } finally { $script:CurrentItem = '' }
 }
 
 # ---------------------------------------------------------------------
@@ -1413,7 +1496,7 @@ function Show-Gui {
     [xml]$xaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="WinGeHi 0.6.1 (UA)" Width="1320" Height="860" MinWidth="980" MinHeight="620"
+        Title="WinGeHi 0.6 (UA)" Width="1320" Height="860" MinWidth="980" MinHeight="620"
         WindowStartupLocation="CenterScreen" Background="#0E1014" Foreground="#ECEEF2"
         FontFamily="Segoe UI" FontSize="15" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
   <Window.Resources>
@@ -1515,6 +1598,7 @@ function Show-Gui {
           </Grid>
         </Border>
         <StackPanel Grid.Column="1" Orientation="Horizontal">
+          <Button x:Name="BtnHide"/>
           <Button x:Name="BtnCat" Content="Вибрати категорію"/>
           <Button x:Name="BtnAuto" Content="Рекомендовані"/>
           <Button x:Name="BtnSaveProfile" Content="Зберегти профіль"/>
@@ -1525,6 +1609,7 @@ function Show-Gui {
       <TextBlock DockPanel.Dock="Top" x:Name="PageTitle" FontSize="22" FontWeight="SemiBold" Margin="2,0,0,14"/>
       <ScrollViewer x:Name="Scroll" VerticalScrollBarVisibility="Auto">
         <StackPanel>
+          <StackPanel x:Name="UacPanel" Visibility="Collapsed" Margin="0,0,12,12"/>
           <StackPanel x:Name="SetupPanel" Visibility="Collapsed" Margin="0,0,12,12"/>
           <UniformGrid x:Name="Cards" Columns="2" VerticalAlignment="Top"/>
           <TextBlock x:Name="Empty" Text="Нічого не знайдено" Foreground="#8B93A3" Visibility="Collapsed"/>
@@ -1545,7 +1630,7 @@ function Show-Gui {
     $win = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $xaml))
     $brush = New-Object Windows.Media.BrushConverter
     $ui = @{}
-    foreach ($n in 'WinInfo', 'Nav', 'Hint', 'Search', 'BtnAuto', 'BtnCat', 'Toolbar', 'SetupPanel', 'BtnSaveProfile', 'BtnLoadProfile', 'BtnNone', 'PageTitle', 'Scroll', 'Cards', 'Empty', 'BtnUndo', 'BtnApply', 'Warn') {
+    foreach ($n in 'WinInfo', 'Nav', 'Hint', 'Search', 'BtnAuto', 'BtnHide', 'BtnCat', 'Toolbar', 'UacPanel', 'SetupPanel', 'BtnSaveProfile', 'BtnLoadProfile', 'BtnNone', 'PageTitle', 'Scroll', 'Cards', 'Empty', 'BtnUndo', 'BtnApply', 'Warn') {
         $ui[$n] = $win.FindName($n)
     }
     $ui.WinInfo.Text = (Get-SystemSummary)
@@ -1574,6 +1659,8 @@ function Show-Gui {
 
     # cards
     $boxes = @{}
+    $applied = @{}; $pills = @{}
+    $revertable = @(Get-RevertableKeys)
     foreach ($key in $categories[1].K) {
         $item = $Items | Where-Object { $_.K -eq $key }
         $done = ($key -notin 'RP', 'CLEAN') -and (Test-Applied $key)
@@ -1592,7 +1679,10 @@ function Show-Gui {
             'maybe' { 'За бажанням',  '#F0C674', '#35290F' }
             default { 'Обережно',     '#FF8B94', '#3A1A1F' }
         }
-        if ($done) { $label, $fg, $bg = 'Вже застосовано', '#B7BECB', '#2A2F39' }
+        if ($done) {
+            $label = if ($key -in $revertable) { '✓ Застосовано' } else { '✓ Застосовано · без окремого відкату' }
+            $fg, $bg = '#8AB4F8', '#1B2A44'
+        }
         $pill = New-Object Windows.Controls.Border
         $pill.Background = $brush.ConvertFromString($bg)
         $pill.CornerRadius = '6'; $pill.Padding = '8,2'; $pill.HorizontalAlignment = 'Left'
@@ -1604,8 +1694,9 @@ function Show-Gui {
         $cb.ToolTip = $item.Rec
         [Windows.Automation.AutomationProperties]::SetName($cb, $item.Q)
         $cb.Tag = "$($item.Q) $($item.Desc) $key"
-        $cb.IsEnabled = -not $done
-        $cb.IsChecked = (-not $done) -and ($item.D -eq 1)
+        $cb.IsChecked = $done -or ($item.D -eq 1)
+        $cb.Uid = $key
+        if ($done) { $applied[$key] = $true; $pills[$key] = $pill }
         $boxes[$key] = $cb
         [void]$ui.Cards.Children.Add($cb)
     }
@@ -1636,6 +1727,42 @@ function Show-Gui {
         }
         [void]$ui.Nav.Children.Add($rb)
     }
+
+    # UAC level picker, shown on the security page
+    $uacBox = New-Object Windows.Controls.StackPanel
+    $head = New-Text 'Сповіщення про зміни на комп''ютері (UAC)' '#FFFFFF' 16; $head.FontWeight = 'SemiBold'; $head.Margin = '0,0,0,10'
+    [void]$uacBox.Children.Add($head)
+    $now = Get-UacLevel
+    $radios = @()
+    for ($n = 0; $n -lt $UacLevels.Count; $n++) {
+        $txt = New-Object Windows.Controls.StackPanel
+        [void]$txt.Children.Add((New-Text $UacLevels[$n].T '#ECEEF2' 15))
+        [void]$txt.Children.Add((New-Text $UacLevels[$n].D $(if ($n -eq 3) { '#FF8B94' } else { '#8B93A3' }) 13))
+        $r = New-Object Windows.Controls.RadioButton
+        $r.GroupName = 'Uac'; $r.Content = $txt; $r.Tag = $n; $r.Margin = '0,0,0,8'
+        $r.Foreground = $brush.ConvertFromString('#ECEEF2')
+        $r.IsChecked = ($n -eq $now)
+        $radios += $r
+        [void]$uacBox.Children.Add($r)
+    }
+    $uacBtn = New-Object Windows.Controls.Button
+    $uacBtn.Content = 'Змінити рівень UAC'; $uacBtn.HorizontalAlignment = 'Left'; $uacBtn.Margin = '0,4,0,0'
+    $uacBtn.Add_Click({
+        $pick = $radios | Where-Object { $_.IsChecked } | Select-Object -First 1
+        if (-not $pick) { return }
+        $lvl = [int]$pick.Tag
+        if ($lvl -eq 3 -and [Windows.MessageBox]::Show('Без UAC шкідлива програма зможе змінювати систему непомітно. Справді вимкнути сповіщення?', 'WinGeHi', 'YesNo', 'Warning') -ne 'Yes') { return }
+        try {
+            Set-UacLevel $lvl
+            [Windows.MessageBox]::Show("Встановлено: $($UacLevels[$lvl].T).", 'WinGeHi', 'OK', 'Information') | Out-Null
+        } catch { [Windows.MessageBox]::Show($_.Exception.Message, 'WinGeHi', 'OK', 'Error') | Out-Null }
+    })
+    [void]$uacBox.Children.Add($uacBtn)
+    $uacCard = New-Object Windows.Controls.Border
+    $uacCard.Background = $brush.ConvertFromString('#171A21'); $uacCard.BorderBrush = $brush.ConvertFromString('#252A34')
+    $uacCard.BorderThickness = '1'; $uacCard.CornerRadius = '14'; $uacCard.Padding = '18,16'
+    $uacCard.Child = $uacBox
+    [void]$ui.UacPanel.Children.Add($uacCard)
 
     # first start page
     $runSetup = {
@@ -1682,36 +1809,54 @@ function Show-Gui {
         foreach ($key in $boxes.Keys) {
             $c = $boxes[$key]
             $ok = if ($q) { $c.Tag.IndexOf($q, [StringComparison]::CurrentCultureIgnoreCase) -ge 0 } else { $script:GuiCat.K -contains $key }
+            if ($script:HideDone -and $applied[$key] -and $c.IsChecked) { $ok = $false }
             $c.Visibility = if ($ok) { 'Visible' } else { 'Collapsed' }
             if ($ok) { $shown++ }
         }
         $ui.Hint.Visibility = if ($ui.Search.Text) { 'Collapsed' } else { 'Visible' }
         $ui.Empty.Visibility = if ($shown) { 'Collapsed' } else { 'Visible' }
         $ui.PageTitle.Text = if ($q) { "Результати пошуку: $shown" } else { $script:GuiCat.T }
+        $ui.UacPanel.Visibility = if (-not $q -and $script:GuiCat.T -eq 'Безпека та мережа') { 'Visible' } else { 'Collapsed' }
         $onSetup = (-not $q) -and [bool]$script:GuiCat.Setup
         $ui.SetupPanel.Visibility = if ($onSetup) { 'Visible' } else { 'Collapsed' }
         if ($onSetup) { $ui.Empty.Visibility = 'Collapsed' }
-        foreach ($name in 'BtnCat', 'BtnAuto', 'BtnNone', 'BtnSaveProfile', 'BtnLoadProfile', 'BtnApply', 'Warn') {
+        foreach ($name in 'BtnHide', 'BtnCat', 'BtnAuto', 'BtnNone', 'BtnSaveProfile', 'BtnLoadProfile', 'BtnApply', 'Warn') {
             $ui[$name].Visibility = if ($onSetup) { 'Collapsed' } else { 'Visible' }
         }
         $ui.Scroll.ScrollToTop()
     }
     $refresh = {
         foreach ($n in $navs) {
-            $on = @($n.Cat.K | Where-Object { $boxes[$_].IsChecked }).Count
+            $on = @($n.Cat.K | Where-Object { $boxes[$_].IsChecked -and -not $applied[$_] }).Count
             $n.Count.Text = if ($n.Cat.Setup) { '' } else { "$on/$($n.Cat.K.Count)" }
         }
-        $total = @($boxes.Values | Where-Object { $_.IsChecked }).Count
-        $ui.BtnApply.Content = "Застосувати ($total)"
-        $risky = @(@('APPS', 'ONEDRIVE', 'CLEAN', 'CLEANPLUS') | Where-Object { $boxes.ContainsKey($_) -and $boxes[$_].IsChecked }).Count
+        $total = @($boxes.Keys | Where-Object { $boxes[$_].IsChecked -and -not $applied[$_] }).Count
+        $back = @($applied.Keys | Where-Object { -not $boxes[$_].IsChecked }).Count
+        $ui.BtnApply.Content = if ($back) { "Застосувати ($total) · відкотити ($back)" } else { "Застосувати ($total)" }
+        $ui.BtnHide.Content = if ($script:HideDone) { "Показати застосовані ($($applied.Count))" } else { "Сховати застосовані ($($applied.Count))" }
+        foreach ($key in @($applied.Keys)) {
+            if ($key -notin $revertable) { continue }
+            $pills[$key].Child.Text = if ($boxes[$key].IsChecked) { '✓ Застосовано' } else { '↶ Буде відкочено' }
+        }
+        $risky = @(@('APPS', 'ONEDRIVE', 'CLEAN', 'CLEANPLUS') | Where-Object { $boxes.ContainsKey($_) -and $boxes[$_].IsChecked -and -not $applied[$_] }).Count
         $ui.Warn.Text = if ($risky) { "Потенційно незворотні дії вибрано: $risky" } else { '' }
     }
 
     foreach ($n in $navs) { $n.Button.Add_Checked({ $script:GuiCat = $this.Tag; $ui.Search.Text = ''; & $filter }) }
-    foreach ($c in $boxes.Values) { $c.Add_Checked($refresh); $c.Add_Unchecked($refresh) }
+    foreach ($c in $boxes.Values) {
+        $c.Add_Checked($refresh)
+        $c.Add_Unchecked({
+            if ($applied[$this.Uid] -and $this.Uid -notin $revertable) {
+                $this.IsChecked = $true
+                [Windows.MessageBox]::Show("Для цього пункту немає запису, щоб відкотити його окремо: дія незворотна, застосована не цим скриптом або старою версією.`n`nЯкщо його застосував WinGeHi раніше, спробуйте «Відкат змін».", 'WinGeHi', 'OK', 'Information') | Out-Null
+            }
+            & $refresh
+        })
+    }
+    $ui.BtnHide.Add_Click({ $script:HideDone = -not $script:HideDone; & $refresh; & $filter })
     $ui.Search.Add_TextChanged($filter)
-    $ui.BtnAuto.Add_Click({ foreach ($i in $Items) { $c = $boxes[$i.K]; if ($c.IsEnabled) { $c.IsChecked = ($i.D -eq 1) } } })
-    $ui.BtnCat.Add_Click({ foreach ($key in $script:GuiCat.K) { $c = $boxes[$key]; if ($c.IsEnabled) { $c.IsChecked = $true } } })
+    $ui.BtnAuto.Add_Click({ foreach ($i in $Items) { if (-not $applied[$i.K]) { $boxes[$i.K].IsChecked = ($i.D -eq 1) } } })
+    $ui.BtnCat.Add_Click({ foreach ($key in $script:GuiCat.K) { if (-not $applied[$key]) { $boxes[$key].IsChecked = $true } } })
     $win.Add_KeyDown({ if ($_.Key -eq 'F' -and [Windows.Input.Keyboard]::Modifiers -eq 'Control') { $ui.Search.Focus() | Out-Null } })
     $ui.BtnSaveProfile.Add_Click({
         try {
@@ -1719,7 +1864,7 @@ function Show-Gui {
             $dlg.Filter = 'Профіль WinGeHi (*.json)|*.json'
             $dlg.FileName = 'WinGeHi_Profile.json'
             if ($dlg.ShowDialog()) {
-                $profile = [ordered]@{ App='WinGeHi'; Version='0.6.1'; Created=(Get-Date).ToString('o'); Selected=@($boxes.Keys | Where-Object { $boxes[$_].IsChecked }) }
+                $profile = [ordered]@{ App='WinGeHi'; Version='0.6'; Created=(Get-Date).ToString('o'); Selected=@($boxes.Keys | Where-Object { $boxes[$_].IsChecked }) }
                 $profile | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $dlg.FileName -Encoding UTF8
                 [Windows.MessageBox]::Show('Профіль збережено.','WinGeHi','OK','Information') | Out-Null
             }
@@ -1732,22 +1877,24 @@ function Show-Gui {
             if ($dlg.ShowDialog()) {
                 $profile = Get-Content -LiteralPath $dlg.FileName -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
                 if ($profile.App -ne 'WinGeHi' -or $null -eq $profile.Selected) { throw 'Файл не є коректним профілем WinGeHi.' }
-                foreach ($c in $boxes.Values) { $c.IsChecked = $false }
-                foreach ($key in @($profile.Selected)) { if ($boxes.ContainsKey([string]$key) -and $boxes[[string]$key].IsEnabled) { $boxes[[string]$key].IsChecked = $true } }
+                foreach ($k in $boxes.Keys) { if (-not $applied[$k]) { $boxes[$k].IsChecked = $false } }
+                foreach ($key in @($profile.Selected)) { if ($boxes.ContainsKey([string]$key)) { $boxes[[string]$key].IsChecked = $true } }
                 & $refresh
                 [Windows.MessageBox]::Show('Профіль завантажено. Перевірте вибрані пункти перед застосуванням.','WinGeHi','OK','Information') | Out-Null
             }
         } catch { [Windows.MessageBox]::Show($_.Exception.Message,'Помилка профілю','OK','Error') | Out-Null }
     })
-    $ui.BtnNone.Add_Click({ foreach ($c in $boxes.Values) { $c.IsChecked = $false } })
+    $ui.BtnNone.Add_Click({ foreach ($k in $boxes.Keys) { if (-not $applied[$k]) { $boxes[$k].IsChecked = $false } } })
     $script:GuiAction = 'exit'
     $ui.BtnUndo.Add_Click({ $script:GuiAction = 'restore'; $win.Close() })
     $ui.BtnApply.Add_Click({
-        $sel = @($boxes.Keys | Where-Object { $boxes[$_].IsChecked })
-        $msg = "Застосувати вибрані пункти ($($sel.Count))?`n`nТакож завжди застосовуються:`n$((Tr 'baseList').Trim())"
+        $sel = @($boxes.Keys | Where-Object { $boxes[$_].IsChecked -and -not $applied[$_] })
+        $back = @($applied.Keys | Where-Object { -not $boxes[$_].IsChecked })
+        $msg = "Застосувати вибрані пункти: $($sel.Count). Відкотити: $($back.Count)."
+        if ($sel.Count -or -not $back.Count) { $msg += "`n`nТакож завжди застосовуються:`n$((Tr 'baseList').Trim())" }
         if ($ui.Warn.Text) { $msg += "`n`n$($ui.Warn.Text) (видалення програм/OneDrive або очищення файлів і кешу)." }
         if ([Windows.MessageBox]::Show($msg, 'WinGeHi', 'YesNo', 'Question') -eq 'Yes') {
-            $script:GuiSel = $sel; $script:GuiAction = 'apply'; $win.Close()
+            $script:GuiSel = $sel; $script:GuiRevert = $back; $script:GuiAction = 'apply'; $win.Close()
         }
     })
     $startPage = if ($script:OnSetup) { 0 } else { 1 }
@@ -1785,6 +1932,10 @@ while ($true) {
     if ($action -eq 'exit') { break }
     $script:OnSetup = ($action -eq 'setup')
     if ($action -eq 'setup') { Invoke-Setup $script:SetupKeys; continue }
-    if ($action -eq 'apply') { Invoke-Optimize } else { Invoke-Restore }
+    if ($action -eq 'apply') {
+        if ($script:GuiRevert) { Invoke-Revert $script:GuiRevert }
+        # only reverting: do not run the base tweaks again
+        if ($script:GuiSel -or -not $script:GuiRevert) { Invoke-Optimize }
+    } else { Invoke-Restore }
     if ($script:RunDone -and -not (Ask-Finish)) { break }
 }
