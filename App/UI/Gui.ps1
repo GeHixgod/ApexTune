@@ -95,7 +95,7 @@ function Show-Gui {
   </Window.Resources>
 
   <Grid>
-    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
 
     <Border x:Name="Side" Grid.Row="0" Background="#1C1C1F" Padding="20,12,20,0">
       <StackPanel>
@@ -126,7 +126,11 @@ function Show-Gui {
     </Border>
 
     <DockPanel Grid.Row="1" Margin="28,14,16,0">
-      <TextBlock x:Name="PageTitle" DockPanel.Dock="Top" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,10"/>
+      <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10" MinHeight="38">
+        <Button x:Name="BtnApply" DockPanel.Dock="Right" Background="#4CC38A" Foreground="#0C1F15" FontWeight="SemiBold" Padding="22,8" Margin="0"/>
+        <TextBlock x:Name="Warn" DockPanel.Dock="Right" Foreground="#E5B567" FontSize="13" VerticalAlignment="Center" Margin="0,0,14,0"/>
+        <TextBlock x:Name="PageTitle" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center"/>
+      </DockPanel>
       <WrapPanel x:Name="Toolbar" DockPanel.Dock="Top" Margin="0,0,0,6">
         <Button x:Name="BtnAuto" Content="Рекомендовані"/>
         <Button x:Name="BtnCat" Content="Вибрати весь розділ"/>
@@ -151,7 +155,11 @@ function Show-Gui {
           <StackPanel x:Name="RemovePanel" Visibility="Collapsed"/>
           <StackPanel x:Name="SystemPanel" Visibility="Collapsed"/>
           <StackPanel x:Name="ProfilesPanel" Visibility="Collapsed"/>
-          <StackPanel x:Name="SettingsPanel" Visibility="Collapsed"/>
+          <StackPanel x:Name="SettingsPanel" Visibility="Collapsed">
+            <TextBlock Text="Відкат змін" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,8"/>
+            <TextBlock Text="Поверніть окремі параметри до попереднього стану або відкотіть цілу резервну копію." Foreground="#AEB9C8" FontSize="14" TextWrapping="Wrap" Margin="0,0,0,10"/>
+            <Button x:Name="BtnUndo" Content="↶ Відкрити режим відкату" HorizontalAlignment="Left" Margin="0,0,0,24"/>
+          </StackPanel>
           <Grid x:Name="HistoryPanel" Visibility="Collapsed" Height="460">
             <Grid.ColumnDefinitions><ColumnDefinition Width="280"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
             <Border Background="#242427" CornerRadius="8" Padding="10" Margin="0,0,10,0">
@@ -170,32 +178,26 @@ function Show-Gui {
       </ScrollViewer>
     </DockPanel>
 
-    <Border x:Name="RunPanel" Grid.Row="2" Margin="28,8,16,8" Padding="12" Background="#1F1F22" BorderBrush="#323237" BorderThickness="1" CornerRadius="12" Visibility="Collapsed">
+    <Border x:Name="RunPanel" Grid.Row="2" Margin="28,4,16,8" Padding="10" Background="#1F1F22" BorderBrush="#323237" BorderThickness="1" CornerRadius="12" Visibility="Collapsed">
       <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="8"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
         <DockPanel Grid.Row="0"><TextBlock x:Name="RunPercent" DockPanel.Dock="Right" Text="0%" Foreground="#65D995" FontSize="16" FontWeight="Bold" Margin="12,0,0,0"/><TextBlock x:Name="RunStep" Text="Підготовка..." Foreground="#DCE6EF" FontSize="13" VerticalAlignment="Center"/></DockPanel>
         <Grid Grid.Row="1" Height="18">
           <ProgressBar x:Name="RunBar" Height="8" VerticalAlignment="Center" Minimum="0" Maximum="100" Value="0" Foreground="#4CC38A" Background="#323237"/>
           <TextBlock x:Name="RunBarLabel" Text="0 з 0 · Очікування" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="10" FontWeight="SemiBold" Foreground="#F1F5F9"/>
         </Grid>
-        <Grid Grid.Row="2" Margin="0,8,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+        <Grid Grid.Row="2" Margin="0,8,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
           <TextBlock x:Name="RunStatus" Text="Очікування" Foreground="#8192A3" FontSize="11" VerticalAlignment="Center"/>
           <TextBlock x:Name="RunStats" Grid.Column="1" Text="✓ 0  ·  ! 0  ·  × 0" Foreground="#9FB0C1" FontSize="10" VerticalAlignment="Center" Margin="8,0"/>
+          <Button x:Name="RunLog" Grid.Column="4" Content="Журнал" Padding="12,5" Margin="6,0,0,0"/>
           <Button x:Name="RunPause" Grid.Column="2" Content="Пауза" Padding="12,5" Margin="6,0,0,0"/>
           <Button x:Name="RunCancel" Grid.Column="3" Content="Скасувати" Padding="12,5" Margin="6,0,0,0" Background="#713B43"/>
         </Grid>
-        <RichTextBox x:Name="RunConsole" Grid.Row="3" Margin="0,8,0,0" Height="110" IsReadOnly="True" Background="#151517" BorderBrush="#323237" Foreground="#9FB0C1" FontFamily="Consolas" FontSize="11" Padding="8" VerticalScrollBarVisibility="Auto">
+        <RichTextBox x:Name="RunConsole" Grid.Row="3" Margin="0,8,0,0" Height="110" Visibility="Collapsed" IsReadOnly="True" Background="#151517" BorderBrush="#323237" Foreground="#9FB0C1" FontFamily="Consolas" FontSize="11" Padding="8" VerticalScrollBarVisibility="Auto">
           <FlowDocument PagePadding="0"><Paragraph Foreground="#8192A3">Очікування повідомлень...</Paragraph></FlowDocument>
         </RichTextBox>
       </Grid>
     </Border>
 
-    <Border Grid.Row="3" Background="#1C1C1F" Padding="28,12,28,4">
-      <DockPanel LastChildFill="False">
-        <Button x:Name="BtnUndo" DockPanel.Dock="Left" Content="↶ Відкат змін"/>
-        <Button x:Name="BtnApply" DockPanel.Dock="Right" Background="#4CC38A" Foreground="#0C1F15" FontWeight="SemiBold" FontSize="15" Padding="30,10" Margin="0,0,0,8"/>
-        <TextBlock x:Name="Warn" DockPanel.Dock="Right" Foreground="#E5B567" FontSize="13" VerticalAlignment="Center" Margin="0,0,16,8"/>
-      </DockPanel>
-    </Border>
   </Grid>
 </Window>
 '@
@@ -203,7 +205,7 @@ function Show-Gui {
     $win.Title = "ApexTune $AppVersion"
     $brush = New-Object Windows.Media.BrushConverter
     $ui = @{}
-    foreach ($n in 'Side', 'SubTabs', 'BtnMore', 'MorePopup', 'WinInfo', 'Nav', 'Hint', 'Search', 'BtnAuto', 'BtnHide', 'BtnCat', 'Toolbar', 'UacPanel', 'SetupPanel', 'AppsPanel', 'RemovePanel', 'SystemPanel', 'ProfilesPanel', 'SettingsPanel', 'BtnSaveProfile', 'BtnLoadProfile', 'BtnNone', 'PageTitle', 'Scroll', 'Sections', 'Empty', 'BtnUndo', 'BtnApply', 'Warn', 'RunPanel', 'RunPercent', 'RunStep', 'RunBar', 'RunBarLabel', 'RunStatus', 'RunConsole', 'RunPause', 'RunCancel', 'RunStats', 'HistoryPanel', 'HistoryList', 'HistoryText', 'HistoryRefresh') {
+    foreach ($n in 'Side', 'SubTabs', 'BtnMore', 'MorePopup', 'WinInfo', 'Nav', 'Hint', 'Search', 'BtnAuto', 'BtnHide', 'BtnCat', 'Toolbar', 'UacPanel', 'SetupPanel', 'AppsPanel', 'RemovePanel', 'SystemPanel', 'ProfilesPanel', 'SettingsPanel', 'BtnSaveProfile', 'BtnLoadProfile', 'BtnNone', 'PageTitle', 'Scroll', 'Sections', 'Empty', 'BtnUndo', 'BtnApply', 'Warn', 'RunPanel', 'RunPercent', 'RunStep', 'RunBar', 'RunBarLabel', 'RunStatus', 'RunConsole', 'RunPause', 'RunCancel', 'RunStats', 'RunLog', 'HistoryPanel', 'HistoryList', 'HistoryText', 'HistoryRefresh') {
         $ui[$n] = $win.FindName($n)
     }
     
@@ -588,7 +590,7 @@ function Show-Gui {
         $c.Add_Unchecked({
             if ($applied[$this.Uid] -and $this.Uid -notin $script:Revertable) {
                 $this.IsChecked = $true
-                (Show-Msg ("Для цього пункту немає запису, щоб відкотити його окремо: дія незворотна, застосована не цим скриптом або старою версією.`n`nЯкщо його застосував ApexTune раніше, спробуйте «Відкат змін».") ('ApexTune') ('OK') ('Information')) | Out-Null
+                (Show-Msg ("Для цього пункту немає запису, щоб відкотити його окремо: дія незворотна, застосована не цим скриптом або старою версією.`n`nЯкщо його застосував ApexTune раніше, спробуйте повний відкат: Налаштування → Відкат змін.") ('ApexTune') ('OK') ('Information')) | Out-Null
             }
             & $refresh
         })
@@ -645,7 +647,10 @@ function Show-Gui {
         $runState.Done = $false; $runState.Paused = $false; $runState.Action = [string]$job.Action
         $runState.Success = 0; $runState.Warning = 0; $runState.Errors = 0; $runState.Started = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss'); $runState.LogFile = $null
         $ui.RunStats.Text = '✓ 0  ·  ! 0  ·  × 0'
-        $ui.RunPanel.Visibility = 'Visible'; $ui.RunBar.Value = 0; $ui.RunPercent.Text = '0%'; $ui.RunBarLabel.Text = '0 з 0 · Підготовка'
+        $ui.RunPanel.Visibility = 'Visible'
+        # під час першого старту в журналі є списки для вибору, тому там він відкритий
+        $ui.RunConsole.Visibility = if ($job.Action -eq 'setup') { 'Visible' } else { 'Collapsed' }
+        $ui.RunBar.Value = 0; $ui.RunPercent.Text = '0%'; $ui.RunBarLabel.Text = '0 з 0 · Підготовка'
         $ui.RunStep.Text = 'Запуск завдання...'; $ui.RunStatus.Text = 'Працює у фоновому процесі'; $ui.RunConsole.Document.Blocks.Clear(); & $appendConsole '> Запуск фонового процесу...' 'info'
         $ui.RunPause.Content = 'Пауза'; $ui.RunPause.IsEnabled = $true
         $ui.RunCancel.IsEnabled = $true; $ui.RunCancel.Content = 'Скасувати'
@@ -734,6 +739,7 @@ function Show-Gui {
         $ui.RunStep.Text = if ($realErr -gt 0) { 'Операцію завершено з помилками' } else { 'Операцію завершено' }
         $ui.RunBarLabel.Text = if ($realErr -gt 0) { 'Потрібна перевірка результату' } else { 'Виконання завершено' }
         $ui.RunPause.IsEnabled = $false; $ui.RunCancel.IsEnabled = $true; $ui.RunCancel.Content = 'Приховати'
+        if ($realErr -gt 0 -or $err) { $ui.RunConsole.Visibility = 'Visible' }
         foreach ($name in 'BtnAuto','BtnCat','BtnNone','BtnSaveProfile','BtnLoadProfile','BtnApply','BtnUndo','BtnHide','Search') { $ui[$name].IsEnabled = $true }
         if ($runState.Action -eq 'apply') {
             foreach ($k in $boxes.Keys) {
@@ -763,6 +769,7 @@ function Show-Gui {
         }
         } catch { }
     })
+    $ui.RunLog.Add_Click({ $ui.RunConsole.Visibility = if ($ui.RunConsole.Visibility -eq 'Visible') { 'Collapsed' } else { 'Visible' } })
     $ui.RunPause.Add_Click({
         if ($runState.Done -or -not $runState.File) { return }
         if ($runState.Paused) { Remove-Item "$($runState.File).pause" -Force -ErrorAction SilentlyContinue; $runState.Paused = $false; $this.Content = 'Пауза'; $ui.RunStatus.Text = 'Виконання відновлено' }
