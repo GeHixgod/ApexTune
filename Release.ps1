@@ -6,7 +6,7 @@ param([string]$OutDir, [switch]$Publish, [string]$Smoke, [string]$Shots)
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $MyInvocation.MyCommand.Path
 if (-not $OutDir) { $OutDir = Join-Path $repo 'dist' }
-$parts = 'ApexTune.ps1', 'Start.bat', 'App', 'Setup'
+$parts = 'ApexTune.ps1', 'Start.bat', 'App'
 
 function Get-Tag([string]$Dir) {
     $code = [IO.File]::ReadAllText((Join-Path $Dir 'ApexTune.ps1'))
@@ -20,8 +20,6 @@ function New-Archive([string]$Dir, [string]$Zip) {
         $target = Join-Path $stage 'ApexTune'
         $null = New-Item -ItemType Directory -Path $target, (Split-Path $Zip) -Force
         foreach ($p in $parts) { Copy-Item -LiteralPath (Join-Path $Dir $p) -Destination $target -Recurse }
-        $cache = Join-Path $target 'Setup\Downloads'
-        if (Test-Path -LiteralPath $cache) { Remove-Item -LiteralPath $cache -Recurse -Force }
         Compress-Archive -Path $target -DestinationPath $Zip -Force
     } finally { Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue }
 }
@@ -50,6 +48,13 @@ function Test-Code([string]$Dir) {
         elseif (-not $bom -and @($bytes | Where-Object { $_ -gt 127 } | Select-Object -First 1).Count) { $bad += "$($f.Name): немає BOM, українські літери зіпсуються" }
     }
     if ($bad.Count) { throw "Код не пройшов перевірку:`n$($bad -join "`n")" }
+}
+
+# Файл, завантажений окремо, інколи отримує зайвий невидимий символ на початку
+function Repair-GetScript {
+    $path = Join-Path $repo 'get.ps1'
+    $text = [IO.File]::ReadAllText($path, [Text.Encoding]::UTF8)
+    [IO.File]::WriteAllText($path, $text.TrimStart([char]0xFEFF), (New-Object Text.UTF8Encoding($false)))
 }
 
 function Get-Sha256([string]$Path) {
@@ -94,6 +99,7 @@ if ($Smoke) {
     exit 0
 }
 
+Repair-GetScript
 if (-not $Publish) {
     $tag = Get-Tag $repo
     Test-Code $repo
@@ -126,6 +132,10 @@ if ($uploaded) {
         if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Recurse -Force }
         Copy-Item -LiteralPath (Join-Path $source $p) -Destination $repo -Recurse
     }
+    # до 2026.12.6 папка Setup лежала в репозиторії; тепер її створює сама програма
+    $oldSetup = Join-Path $repo 'Setup'
+    $changedParts = $parts + 'ApexTune.zip'
+    if (Test-Path -LiteralPath $oldSetup) { Remove-Item -LiteralPath $oldSetup -Recurse -Force; $changedParts += 'Setup' }
 }
 Test-Code $repo
 $tag = Get-Tag $repo
@@ -162,7 +172,7 @@ function Save-Main([string[]]$Paths, [string]$Message) {
     Invoke-Tool git @('pull', '--rebase', 'origin', 'main')
     Invoke-Tool git @('push', 'origin', 'HEAD:main')
 }
-if ($uploaded) { Save-Main ($parts + 'ApexTune.zip') "ApexTune $tag" }
+if ($uploaded) { Save-Main $changedParts "ApexTune $tag" }
 
 if ($exists) { Invoke-Tool gh @('release', 'upload', $tag, $zip, '--clobber') }
 else {
