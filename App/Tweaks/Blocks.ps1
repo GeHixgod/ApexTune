@@ -380,13 +380,6 @@ $Blocks = @{
         }
     }
 
-    'STARTUP' = {
-        Act $true {
-            Log 'Відкриваю системні налаштування автозавантаження. Зміни виконуйте вручну: вимикайте лише програми, призначення яких вам відоме.' 'Cyan'
-            Start-Process 'ms-settings:startupapps'
-        }
-    }
-
     'CLEANPLUS' = {
         Act $true {
             $targets = @(

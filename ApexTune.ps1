@@ -1,7 +1,6 @@
 ﻿#Requires -Version 5.1
 # =====================================================================
-#  ApexTune 2026.12.3 - збалансована оптимізація Windows 11
-#  0.6: ігрові налаштування, керування автозавантаженням через Windows Settings, розширене очищення кешу.
+#  ApexTune 2026.12.4 - збалансована оптимізація Windows 11
 #  Одноразові інструменти обслуговування запускаються лише вручну та можуть не мати відкату.
 #  Графічне вікно: позначте потрібні твіки та натисніть «Застосувати» або «Відкат змін»
 #
@@ -48,7 +47,7 @@ if (-not $JobFile) {
     }
 }
 
-$AppVersion = '2026.12.3'
+$AppVersion = '2026.12.4'
 $script:AutoResumeSetup = [bool]$AutoResume
 if ($AutoResume) {
     try { Unregister-ScheduledTask -TaskName 'ApexTune-ContinueSetup' -Confirm:$false -ErrorAction SilentlyContinue } catch {}
@@ -77,7 +76,9 @@ $script:RunDone = $false; $script:RecallOn = $false
 . (Join-Path $Root 'App\Features\Uac.ps1')
 . (Join-Path $Root 'App\Features\Programs.ps1')
 . (Join-Path $Root 'App\Features\AppStatus.ps1')
+. (Join-Path $Root 'App\Features\Startup.ps1')
 . (Join-Path $Root 'App\Features\Plan.ps1')
+. (Join-Path $Root 'App\UI\Theme.ps1')
 . (Join-Path $Root 'App\UI\Dialog.ps1')
 . (Join-Path $Root 'App\UI\ApplyDialogs.ps1')
 . (Join-Path $Root 'App\UI\UndoDialog.ps1')
@@ -90,6 +91,5 @@ if ($JobFile) { Invoke-Job $JobFile; return }
 #  Головний цикл
 # ---------------------------------------------------------------------
 # Усі інтерактивні операції запускаються з постійного головного вікна.
-# Show-Progress лишається як сумісний legacy helper, але GUI більше його не викликає.
 $script:GuiSel = $null
 [void](Show-Gui)
