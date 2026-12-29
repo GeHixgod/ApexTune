@@ -780,7 +780,17 @@ function Show-Gui {
                     $phaseText = if ($phase -eq 'RUN') { 'Виконується' } else { 'Готово' }
                     $ui.RunBarLabel.Text = "$done з $total · $phaseText`: $name"
                     $ui.RunStep.Text = "$phaseText`: $name"
-                    if ($phase -eq 'RUN') { & $appendConsole "▶ $name" 'step' } else { & $appendConsole "✓ $name" 'success' }
+                    if ($phase -eq 'RUN') {
+                        $runState.StepErrorsStart = $runState.Errors
+                        $runState.StepWarningsStart = $runState.Warning
+                        & $appendConsole "▶ $name" 'step'
+                    } elseif ($runState.Errors -gt $runState.StepErrorsStart) {
+                        & $appendConsole "⚠ $name — завершено з помилками" 'error'
+                    } elseif ($runState.Warning -gt $runState.StepWarningsStart) {
+                        & $appendConsole "! $name — завершено з попередженнями" 'warning'
+                    } else {
+                        & $appendConsole "✓ $name" 'success'
+                    }
                 } elseif ($line -match '^##L\|(success|warning|error|step|info)\|(.*)$') {
                     $kind = $Matches[1]; $message = $Matches[2]
                     & $appendConsole $message $kind

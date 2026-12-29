@@ -24,8 +24,8 @@ $SetupSteps = @(
     @{ K='LAN';     Dir='2_LAN';     Ext='*.inf','*.exe','*.msi';  T='2. Драйвер мережі';             D='Папка з .inf встановлюється через pnputil, інсталятор .exe або .msi запускається як є. Працює без інтернету.' },
     @{ K='CHIPSET'; Dir='3_Chipset'; Ext='*.exe','*.msi';          T='3. Драйвери чипсета';           D='Визначає процесор (AMD чи Intel). Запускає інсталятор з папки, інакше відкриває сайт виробника.' },
     @{ K='GPU';     Dir='4_GPU';     Ext='*.exe';                  T='4. Драйвер відеокарти';         D='Визначає відеокарту (NVIDIA, AMD, Intel). Запускає відповідний файл з папки, інакше відкриває сайт.' },
-    @{ K='DIRECTX'; Dir='5_DirectX'; Ext='*.exe';                  T='5. DirectX (June 2010)';        D='Додає старі бібліотеки DirectX для ігор. Запускає redist з папки, інакше відкриває сайт Microsoft.' },
-    @{ K='VCREDIST';Dir='6_VCRedist';Ext='*.exe';                  T='6. Visual C++ 2005–2022 x86/x64'; D='Офлайн: інсталятори в підпапках 2005, 2008, 2010, 2012, 2013, 2015+. Без файлів відкриває сайт Microsoft.' }
+    @{ K='DIRECTX'; Dir='5_DirectX'; Ext='*.exe';                  T='5. DirectX (June 2010)';        D='Автоматично завантажує офлайн-пакет Microsoft, розпаковує та встановлює додаткові бібліотеки для старих ігор.' },
+    @{ K='VCREDIST';Dir='6_VCRedist';Ext='*.exe';                  T='6. Microsoft Visual C++ (x86 + x64)'; D='Перевіряє встановлені бібліотеки та автоматично завантажує відсутні пакети з офіційних серверів Microsoft.' }
 )
 
 # Hardware detection: works on a clean Windows without vendor drivers (PCI vendor IDs)
@@ -104,10 +104,214 @@ function Start-Installer([string]$Path, [string[]]$Params = @()) {
     else { $a.FilePath = $Path; if ($Params.Count) { $a.ArgumentList = $Params } }
     $p = Start-Process @a
     switch ($p.ExitCode) {
-        0       { Log '    Готово.' 'Green' }
-        3010    { Log '    Готово, потрібне перезавантаження.' 'Yellow' }
-        1638    { Log '    Уже встановлена новіша версія.' 'DarkGray' }
-        default { Log "    Код завершення: $($p.ExitCode). Перевірте результат." 'DarkYellow' }
+        0       { Log '    Готово.' 'Green'; return $true }
+        3010    { Log '    Готово, потрібне перезавантаження.' 'Yellow'; return $true }
+        1641    { Log '    Інсталятор ініціював перезавантаження.' 'Yellow'; return $true }
+        1638    { Log '    Уже встановлена новіша версія.' 'DarkGray'; return $true }
+        1602    {
+            # VC Redistributable may return 1602 when setup is cancelled or interrupted.
+            # Never report this as success; verify the runtime registration first.
+            if ($Path -match 'VC_([^_]+)_(x86|x64)\.exe$') {
+                $year = $Matches[1]; $arch = $Matches[2]
+                if (Test-VCRuntimeInstalled $year $arch) {
+                    Log "    Інсталятор повернув 1602, але Visual C++ $year $arch присутній у системі — вважаю компонент встановленим." 'Green'
+                    return $true
+                }
+            }
+            Log '    Встановлення скасовано інсталятором (код 1602). Компонент не підтверджено.' 'Yellow'
+            return $false
+        }
+        default { Log "    Код завершення: $($p.ExitCode). Компонент не підтверджено як встановлений." 'DarkYellow'; return $false }
+    }
+}
+
+
+# Завантаження інсталяторів лише з офіційних серверів Microsoft.
+$script:SetupDownloadDir = Join-Path $SetupDir 'Downloads'
+
+function Resolve-MicrosoftDownloadUrl([string]$DownloadId, [string]$FileName) {
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        foreach ($pageUrl in @("https://www.microsoft.com/en-us/download/confirmation.aspx?id=$DownloadId", "https://www.microsoft.com/en-us/download/details.aspx?id=$DownloadId")) {
+            $page = Invoke-WebRequest -Uri $pageUrl -UseBasicParsing -ErrorAction Stop
+            $content = ([System.Net.WebUtility]::HtmlDecode($page.Content) -replace '\\/', '/')
+            $matches = [regex]::Matches($content, '(?i)https?://download\.microsoft\.com/[^"''\s<>]+')
+            foreach ($m in $matches) {
+                $candidate = $m.Value.TrimEnd(')', ',', ';')
+                if ($candidate -match [regex]::Escape($FileName)) { return $candidate }
+            }
+        }
+    } catch { Log "    Не вдалося отримати пряме посилання з Microsoft Download Center: $($_.Exception.Message)" 'DarkYellow' }
+    return $null
+}
+
+function Get-OfficialSetupFile([string]$Name, [string]$Url, [long]$MinBytes = 100KB) {
+    if (-not (Test-Path -LiteralPath $script:SetupDownloadDir)) {
+        New-Item -ItemType Directory -Path $script:SetupDownloadDir -Force | Out-Null
+    }
+    $target = Join-Path $script:SetupDownloadDir $Name
+    if ($Url -match '^MDC:(\d+):(.+)$') { $Url = Resolve-MicrosoftDownloadUrl $Matches[1] $Matches[2] }
+    if (-not $Url) { Log "    Не вдалося отримати офіційне посилання для $Name." 'Red'; return $null }
+    if (Test-Path -LiteralPath $target) {
+        $sig = Get-AuthenticodeSignature -LiteralPath $target
+        if ((Get-Item -LiteralPath $target).Length -ge $MinBytes -and $sig.Status -eq 'Valid' -and $sig.SignerCertificate.Subject -match 'Microsoft') {
+            Log "    Використовую кеш: $Name" 'DarkGray'
+            return $target
+        }
+        Remove-Item -LiteralPath $target -Force -ErrorAction SilentlyContinue
+    }
+
+    $part = "$target.download"
+    Remove-Item -LiteralPath $part -Force -ErrorAction SilentlyContinue
+    Log "    Завантажую $Name з Microsoft..." 'Cyan'
+    try {
+        try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch { }
+        $ok = $false
+        try {
+            Start-BitsTransfer -Source $Url -Destination $part -TransferType Download -ErrorAction Stop
+            $ok = $true
+        } catch {
+            Log '    BITS недоступний, використовую WebRequest...' 'DarkGray'
+            Invoke-WebRequest -Uri $Url -OutFile $part -UseBasicParsing -ErrorAction Stop
+            $ok = $true
+        }
+        if (-not $ok -or -not (Test-Path -LiteralPath $part) -or (Get-Item -LiteralPath $part).Length -lt $MinBytes) {
+            throw 'Завантажений файл порожній або неповний.'
+        }
+        $sig = Get-AuthenticodeSignature -LiteralPath $part
+        if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'Microsoft') {
+            throw "Не вдалося підтвердити цифровий підпис Microsoft (стан: $($sig.Status)). Файл не буде запущено."
+        }
+        Move-Item -LiteralPath $part -Destination $target -Force
+        Log "    Завантаження перевірено: цифровий підпис Microsoft дійсний." 'Green'
+        return $target
+    } catch {
+        Remove-Item -LiteralPath $part -Force -ErrorAction SilentlyContinue
+        Log "    Не вдалося завантажити $Name : $($_.Exception.Message)" 'Red'
+        return $null
+    }
+}
+
+function Test-VCRuntimeInstalled([string]$Year, [string]$Arch) {
+    # Check both registry views. On 64-bit Windows the x86 v14 runtime is
+    # commonly registered in the 32-bit view (WOW6432Node), not the native view.
+    $views = @([Microsoft.Win32.RegistryView]::Registry32)
+    if ([Environment]::Is64BitOperatingSystem) { $views += [Microsoft.Win32.RegistryView]::Registry64 }
+
+    foreach ($view in $views) {
+        $base = $null
+        try {
+            $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, $view)
+            if ($Year -eq '2015+') {
+                $key = $base.OpenSubKey("SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\$Arch")
+                if ($key) {
+                    try {
+                        $installed = $key.GetValue('Installed', 0)
+                        if ([int]$installed -eq 1) { return $true }
+                    } finally { $key.Dispose() }
+                }
+                continue
+            }
+
+            $uninstall = $base.OpenSubKey('SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall')
+            if (-not $uninstall) { continue }
+            try {
+                foreach ($subName in $uninstall.GetSubKeyNames()) {
+                    $entry = $uninstall.OpenSubKey($subName)
+                    if (-not $entry) { continue }
+                    try {
+                        $display = [string]$entry.GetValue('DisplayName', '')
+                        if ($display -notmatch '(?i)Microsoft Visual C\+\+.*' -or $display -notmatch [regex]::Escape($Year)) { continue }
+                        if ($Arch -eq 'x86' -and $view -eq [Microsoft.Win32.RegistryView]::Registry32) { return $true }
+                        if ($Arch -eq 'x64' -and $view -eq [Microsoft.Win32.RegistryView]::Registry64) { return $true }
+                        # Some legacy entries explicitly identify architecture in DisplayName.
+                        if ($Arch -eq 'x86' -and $display -match '(?i)x86|32-bit') { return $true }
+                        if ($Arch -eq 'x64' -and $display -match '(?i)x64|64-bit') { return $true }
+                    } finally { $entry.Dispose() }
+                }
+            } finally { $uninstall.Dispose() }
+        } catch {
+            # A registry view may be unavailable on 32-bit Windows; continue with the other view.
+        } finally {
+            if ($base) { $base.Dispose() }
+        }
+    }
+    return $false
+}
+
+function Install-VCRuntimePackage([string]$Year, [string]$Arch, [string]$Url, [string[]]$Args) {
+    if (Test-VCRuntimeInstalled $Year $Arch) {
+        Log "    Visual C++ $Year $Arch вже встановлено — пропускаю." 'DarkGray'
+        return
+    }
+    $name = "VC_$($Year)_$($Arch).exe"
+    $path = Get-OfficialSetupFile $name $Url 200KB
+    if ($path) { Start-Installer $path $Args }
+}
+
+function Install-DirectXJune2010($LocalFiles) {
+    $dxSetup = @($LocalFiles | Where-Object Name -ieq 'DXSETUP.exe' | Select-Object -First 1)
+    if ($dxSetup.Count) { Start-Installer $dxSetup[0].FullName @('/silent'); return }
+    $redist = @($LocalFiles | Where-Object Name -like 'directx*redist*.exe' | Select-Object -First 1)
+    if (-not $redist.Count) {
+        # Official Microsoft Download Center package (June 2010 offline redist).
+        $url = 'https://download.microsoft.com/download/8/4/a/84a35bf1-dafe-4ae8-82af-ad2ae20b6b14/directx_Jun2010_redist.exe'
+        $downloaded = Get-OfficialSetupFile 'directx_Jun2010_redist.exe' $url 50MB
+        if (-not $downloaded) {
+            Log '    Автоматичне завантаження DirectX не вдалося. Перевірте інтернет або покладіть офлайн-пакет у Setup\5_DirectX.' 'Yellow'
+            return
+        }
+        $redist = @([pscustomobject]@{ FullName = $downloaded })
+    }
+    $tmp = Join-Path $env:TEMP ('ApexTune_DirectX_' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $tmp -Force | Out-Null
+    try {
+        Log '    Розпаковую пакет DirectX...' 'Cyan'
+        $extract = Start-Process -FilePath $redist[0].FullName -ArgumentList @('/Q', "/T:$tmp") -Wait -PassThru
+        if ($extract.ExitCode -ne 0) { throw "Помилка розпакування DirectX (код $($extract.ExitCode))." }
+        $setupExe = Join-Path $tmp 'DXSETUP.exe'
+        if (-not (Test-Path -LiteralPath $setupExe)) { throw 'У пакеті не знайдено DXSETUP.exe.' }
+        Start-Installer $setupExe @('/silent')
+    } catch { Log "    DirectX: $($_.Exception.Message)" 'Red' }
+    finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+function Install-VisualCRuntimes($LocalFiles) {
+    # Локальні пакети з Setup\6_VCRedist мають пріоритет над мережевими.
+    $local = @($LocalFiles)
+    $map = @(
+        @{ Year='2005'; Arch='x86'; Pattern='*2005*x86*.exe'; Url=$null; Args=@('/Q') },
+        @{ Year='2005'; Arch='x64'; Pattern='*2005*x64*.exe'; Url=$null; Args=@('/Q') },
+        @{ Year='2008'; Arch='x86'; Pattern='*2008*x86*.exe'; Url='https://download.microsoft.com/download/5/D/8/5D8C65CB-C849-4025-8E95-C3966CAFD8AE/vcredist_x86.exe'; Args=@('/q') },
+        @{ Year='2008'; Arch='x64'; Pattern='*2008*x64*.exe'; Url='https://download.microsoft.com/download/5/D/8/5D8C65CB-C849-4025-8E95-C3966CAFD8AE/vcredist_x64.exe'; Args=@('/q') },
+        @{ Year='2010'; Arch='x86'; Pattern='*2010*x86*.exe'; Url='https://download.microsoft.com/download/1/6/5/165255E7-1014-4D0A-B094-B6A430A6BFFC/vcredist_x86.exe'; Args=@('/q','/norestart') },
+        @{ Year='2010'; Arch='x64'; Pattern='*2010*x64*.exe'; Url='https://download.microsoft.com/download/1/6/5/165255E7-1014-4D0A-B094-B6A430A6BFFC/vcredist_x64.exe'; Args=@('/q','/norestart') },
+        @{ Year='2012'; Arch='x86'; Pattern='*2012*x86*.exe'; Url='https://download.microsoft.com/download/1/6/B/16B06F60-3B20-4FF2-B699-5E9B7962F9AE/VSU_4/vcredist_x86.exe'; Args=@('/q','/norestart') },
+        @{ Year='2012'; Arch='x64'; Pattern='*2012*x64*.exe'; Url='https://download.microsoft.com/download/1/6/B/16B06F60-3B20-4FF2-B699-5E9B7962F9AE/VSU_4/vcredist_x64.exe'; Args=@('/q','/norestart') },
+        @{ Year='2013'; Arch='x86'; Pattern='*2013*x86*.exe'; Url='https://aka.ms/highdpimfc2013x86enu'; Args=@('/install','/quiet','/norestart') },
+        @{ Year='2013'; Arch='x64'; Pattern='*2013*x64*.exe'; Url='https://aka.ms/highdpimfc2013x64enu'; Args=@('/install','/quiet','/norestart') },
+        @{ Year='2015+'; Arch='x86'; Pattern='*2015*x86*.exe'; Url='https://aka.ms/vc14/vc_redist.x86.exe'; Args=@('/install','/quiet','/norestart') },
+        @{ Year='2015+'; Arch='x64'; Pattern='*2015*x64*.exe'; Url='https://aka.ms/vc14/vc_redist.x64.exe'; Args=@('/install','/quiet','/norestart') }
+    )
+    foreach ($item in $map) {
+        if ($item.Year -eq '2005') {
+            $candidate = @($local | Where-Object { $_.FullName -match '2005' -and $_.Name -match $item.Arch }) | Select-Object -First 1
+            if (Test-VCRuntimeInstalled '2005' $item.Arch) { Log "    Visual C++ 2005 $($item.Arch) вже встановлено — пропускаю." 'DarkGray' }
+            elseif ($candidate) { Start-Installer $candidate.FullName $item.Args }
+            else {
+                $file2005 = if ($item.Arch -eq 'x64') { 'vcredist_x64.exe' } else { 'vcredist_x86.exe' }
+                $url2005 = Get-OfficialSetupFile "VC_2005_$($item.Arch).exe" "MDC:26347:$file2005" 150KB
+                if ($url2005) { Start-Installer $url2005 $item.Args }
+            }
+            continue
+        }
+        $candidate = @($local | Where-Object { $_.FullName -match [regex]::Escape($item.Year.Replace('+','')) -and $_.Name -match $item.Arch } | Select-Object -First 1)
+        if ($candidate.Count) {
+            if (Test-VCRuntimeInstalled $item.Year $item.Arch) { Log "    Visual C++ $($item.Year) $($item.Arch) вже встановлено — пропускаю." 'DarkGray' }
+            else { Start-Installer $candidate[0].FullName $item.Args }
+        } else {
+            Install-VCRuntimePackage $item.Year $item.Arch $item.Url $item.Args
+        }
     }
 }
 
@@ -169,31 +373,8 @@ function Invoke-SetupStep($Step) {
                 if ($fit) { Start-Installer $fit[0].FullName } else { Open-Site $Sites[$g] }
             }
         }
-        'DIRECTX' {
-            $setup  = $files | Where-Object Name -eq 'DXSETUP.exe' | Select-Object -First 1
-            $redist = $files | Where-Object Name -like 'directx*redist*.exe' | Select-Object -First 1
-            if ($setup) { Start-Installer $setup.FullName @('/silent') }
-            elseif ($redist) {
-                $tmp = Join-Path $env:TEMP 'ApexTune_DirectX'
-                New-Item -ItemType Directory -Path $tmp -Force | Out-Null
-                Start-Installer $redist.FullName @('/Q', "/T:`"$tmp`"")
-                Start-Installer (Join-Path $tmp 'DXSETUP.exe') @('/silent')
-                Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
-            } else { Open-Site $Sites.DirectX }
-        }
-        'VCREDIST' {
-            if (-not $files) { Open-Site $Sites.VCRedist; return }
-            foreach ($f in $files) {
-                # each generation has its own silent switches; the year comes from the path
-                $rel = $f.FullName.Substring($SetupDir.Length)
-                $p = if ($rel -match '2005') { @('/Q') }
-                     elseif ($rel -match '2008') { @('/q') }
-                     elseif ($rel -match '2010') { @('/q', '/norestart') }
-                     elseif ($rel -match '2012|2013') { @('/q', '/norestart') }
-                     else { @('/install', '/quiet', '/norestart') }
-                Start-Installer $f.FullName $p
-            }
-        }
+        'DIRECTX' { Install-DirectXJune2010 $files }
+        'VCREDIST' { Install-VisualCRuntimes $files }
     }
 }
 
