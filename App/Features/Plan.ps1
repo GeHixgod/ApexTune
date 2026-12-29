@@ -20,7 +20,7 @@ function Get-ChangePlan([string[]]$Keys, [string[]]$Apps) {
             try { $null = & $Blocks[$i.K] } catch { } finally { $script:Scan = $false; $lines = @($script:Plan); $script:Plan = $null }
         }
         # дії без значень у реєстрі (очищення, перевірки) описані словами
-        if (-not $lines.Count) { $lines = @(($i.Desc -replace '^Що робить:\s*', '')) }
+        if (-not $lines.Count) { $about = $i.Desc -replace '^Що робить:\s*', ''; $lines = @($about.Substring(0, 1).ToUpper() + $about.Substring(1)) }
         [pscustomobject]@{ Title = $i.Q; Lines = $lines; Undo = $false }
     }
 }
