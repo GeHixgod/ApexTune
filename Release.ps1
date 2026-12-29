@@ -1,10 +1,11 @@
-﻿# Збирання релізу ApexTune.
+﻿﻿# Збирання релізу ApexTune.
 #   .\Release.ps1            зібрати dist\ApexTune.zip і записати його SHA-256 та тег у get.ps1
 #   .\Release.ps1 -Publish   те саме на GitHub: перевірити код, оновити main і створити реліз
 # Другий варіант запускає .github\workflows\release.yml, вручну він не потрібен.
-param([string]$OutDir = (Join-Path $PSScriptRoot 'dist'), [switch]$Publish, [string]$Smoke, [string]$Shots)
+param([string]$OutDir, [switch]$Publish, [string]$Smoke, [string]$Shots)
 $ErrorActionPreference = 'Stop'
-$repo = $PSScriptRoot
+$repo = Split-Path -Parent $MyInvocation.MyCommand.Path
+if (-not $OutDir) { $OutDir = Join-Path $repo 'dist' }
 $parts = 'ApexTune.ps1', 'Start.bat', 'App', 'Setup'
 
 function Get-Tag([string]$Dir) {
@@ -40,7 +41,8 @@ function Test-Code([string]$Dir) {
     $bad = @()
     foreach ($f in Get-ChildItem -LiteralPath $Dir -Filter *.ps1 -File -Recurse | Where-Object { $_.FullName -notmatch '\\(dist|\.git)\\' }) {
         $tokens = $null; $errors = $null
-        $null = [Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$tokens, [ref]$errors)
+        # читаємо самі як UTF-8: get.ps1 навмисно без BOM, а ParseFile у PowerShell 5.1 псує в ньому українські літери
+        $null = [Management.Automation.Language.Parser]::ParseInput([IO.File]::ReadAllText($f.FullName, [Text.Encoding]::UTF8), [ref]$tokens, [ref]$errors)
         foreach ($e in $errors) { $bad += "$($f.Name):$($e.Extent.StartLineNumber) $($e.Message)" }
         $bytes = [IO.File]::ReadAllBytes($f.FullName)
         $bom = $bytes.Length -gt 2 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF
@@ -50,7 +52,15 @@ function Test-Code([string]$Dir) {
     if ($bad.Count) { throw "Код не пройшов перевірку:`n$($bad -join "`n")" }
 }
 
+function Get-Sha256([string]$Path) {
+    $sha = [Security.Cryptography.SHA256]::Create()
+    $stream = [IO.File]::OpenRead($Path)
+    try { return ([BitConverter]::ToString($sha.ComputeHash($stream)) -replace '-', '') } finally { $stream.Close() }
+}
+
 function Invoke-Tool([string]$Exe, [string[]]$Arguments) {
+    # git пише в stderr і звичайні повідомлення: помилкою вважаємо лише код завершення
+    $ErrorActionPreference = 'Continue'
     & $Exe @Arguments
     if ($LASTEXITCODE -ne 0) { throw "$Exe $($Arguments[0]) завершився з кодом $LASTEXITCODE." }
 }
@@ -89,7 +99,7 @@ if (-not $Publish) {
     Test-Code $repo
     $zip = Join-Path $OutDir 'ApexTune.zip'
     New-Archive $repo $zip
-    $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
+    $hash = Get-Sha256 $zip
     Set-GetScript $tag $hash
     Write-Host "Тег:     $tag"
     Write-Host "Архів:   $zip"
@@ -133,21 +143,21 @@ $shotDir = Join-Path $repo 'shots'
 $run = Join-Path $work 'run'
 $null = New-Item -ItemType Directory -Path $run -Force
 Expand-Archive -LiteralPath $zip -DestinationPath $run -Force
-$smokeRun = Start-Process powershell.exe -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Smoke `"$run\ApexTune`" -Shots `"$shotDir`""
+$smokeRun = Start-Process powershell.exe -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $repo 'Release.ps1')`" -Smoke `"$run\ApexTune`" -Shots `"$shotDir`""
 $null = $smokeRun.Handle
 if (-not $smokeRun.WaitForExit(240000)) { $smokeRun.Kill(); Write-Host '::warning::Вікно ApexTune не закрилося за 4 хвилини. Перегляньте знімки.' }
 elseif ($smokeRun.ExitCode -ne 0 -or -not (Test-Path -Path "$shotDir\*.png")) { Write-Host '::warning::Вікно ApexTune не вдалося відкрити на сервері GitHub.' }
 else { Write-Host 'Вікно ApexTune відкрилося у Windows PowerShell 5.1.' }
 
-$hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
+$hash = Get-Sha256 $zip
 Invoke-Tool git @('config', 'user.name', 'github-actions[bot]')
 Invoke-Tool git @('config', 'user.email', '41898282+github-actions[bot]@users.noreply.github.com')
 
 # 1. код із архіву, 2. реліз, 3. get.ps1: команда швидкого запуску ніколи не веде до релізу, якого ще немає
 function Save-Main([string[]]$Paths, [string]$Message) {
     Invoke-Tool git (@('add', '-A', '--') + $Paths)
-    & git diff --cached --quiet
-    if ($LASTEXITCODE -eq 0) { return }
+    $changed = @(& git diff --cached --name-only)
+    if (-not $changed.Count) { return }
     Invoke-Tool git @('commit', '-m', $Message)
     Invoke-Tool git @('pull', '--rebase', 'origin', 'main')
     Invoke-Tool git @('push', 'origin', 'HEAD:main')
