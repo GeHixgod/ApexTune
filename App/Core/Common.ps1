@@ -27,6 +27,9 @@ function Log([string]$Msg, [string]$Color = 'Gray') {
             'DarkYellow' { 'warning'; break }
             default { 'info' }
         }
+        # зауваження поточного кроку потрапляють у підсумок
+        if ($kind -eq 'error') { $script:StepErrors += @($Msg.Trim()) }
+        elseif ($kind -eq 'warning') { $script:StepWarnings += @($Msg.Trim()) }
         [Console]::Out.WriteLine("##L|$kind|$Msg")
         [Console]::Out.Flush()
     } else { Write-Host $Msg -ForegroundColor $Color }
@@ -62,7 +65,7 @@ function Set-Reg {
                 $old = if ($Kind -eq 'Binary') { @($curVal) -join ',' } else { [string]$curVal }
             }
         }
-        if ($script:Scan) { $script:Pending++; return }
+        if ($script:Scan) { Add-Plan "$Path\${Name}: $(Format-PlanValue $old) → $(Format-PlanValue $Value)"; $script:Pending++; return }
         if (-not $exists) { New-Item -Path $Path -Force | Out-Null }
         if (-not $NoUndo) { Add-Undo 'reg' $Path $Name $Kind $old }
         Log "reg: $Path\$Name = $Value"
@@ -76,7 +79,7 @@ function Disable-Svc([string]$Name) {
     try {
         $s = Get-Service -Name $Name -ErrorAction SilentlyContinue
         if (-not $s -or $s.StartType -eq 'Disabled') { $script:Skipped++; return }
-        if ($script:Scan) { $script:Pending++; return }
+        if ($script:Scan) { Add-Plan "служба ${Name}: $($s.StartType) → вимкнена"; $script:Pending++; return }
         $kind = [string]$s.StartType
         if ($kind -eq 'Automatic') {
             $d = (Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Services\$Name" -ErrorAction SilentlyContinue).DelayedAutostart
@@ -95,7 +98,7 @@ function Disable-Task([string]$Path, [string]$Name) {
     try {
         $t = Get-ScheduledTask -TaskPath $Path -TaskName $Name -ErrorAction SilentlyContinue
         if (-not $t -or $t.State -eq 'Disabled') { $script:Skipped++; return }
-        if ($script:Scan) { $script:Pending++; return }
+        if ($script:Scan) { Add-Plan "завдання $Path$Name → вимкнено"; $script:Pending++; return }
         Add-Undo 'task' $Path $Name
         Log "task: вимкнути $Path$Name"
         Disable-ScheduledTask -InputObject $t -ErrorAction Stop | Out-Null
@@ -112,6 +115,30 @@ function Act([bool]$Needed, [scriptblock]$Do) {
 
 function Begin-Group { $script:Skipped = 0 }
 function End-Group { if ($script:Skipped -gt 0) { Log (Tr 'skipInfo' $script:Skipped) 'DarkGray' } }
+
+# Результати кроків для підсумку: ok / warn / fail / skip / cancel
+function Start-Step { $script:StepErrors = @(); $script:StepWarnings = @() }
+function Add-Result([string]$Id, [string]$Title, [string]$State, [string]$Note = '') {
+    $script:Results += @([pscustomobject]@{ Id = $Id; Title = $Title; State = $State; Note = $Note })
+}
+function Complete-Step([string]$Id, [string]$Title) {
+    if ($script:StepErrors) { Add-Result $Id $Title 'fail' ($script:StepErrors -join "`n") }
+    elseif ($script:StepWarnings) { Add-Result $Id $Title 'warn' ($script:StepWarnings -join "`n") }
+    else { Add-Result $Id $Title 'ok' }
+    return $script:Results[-1].State
+}
+
+# План продуктивності шукаємо за GUID: назви у powercfg перекладені.
+# Копії «Максимальної продуктивності» мають інший GUID, але зберігають посилання на назву в реєстрі.
+function Find-PerformancePlan([string[]]$Guids, [hashtable]$Names) {
+    foreach ($p in @(@('e9a42b02-d5df-448d-aa00-03f14749eb61', 'Ultimate Performance|Максимальна продуктивність|Максимальная производительность'),
+                     @('8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c', 'High performance|Висока продуктивність|Высокая производительность'))) {
+        if ($Guids -contains $p[0]) { return $p[0] }
+        $hit = $Guids | Where-Object { $Names[$_] -match $p[1] } | Select-Object -First 1
+        if ($hit) { return $hit }
+    }
+    return $null
+}
 
 # Кеш CIM для швидкого старту (без повторних повільних запитів)
 function Get-ComputerSystemCached {

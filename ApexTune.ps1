@@ -1,6 +1,6 @@
 ﻿#Requires -Version 5.1
 # =====================================================================
-#  ApexTune 2026.12.2 - збалансована оптимізація Windows 11
+#  ApexTune 2026.12.3 - збалансована оптимізація Windows 11
 #  0.6: ігрові налаштування, керування автозавантаженням через Windows Settings, розширене очищення кешу.
 #  Одноразові інструменти обслуговування запускаються лише вручну та можуть не мати відкату.
 #  Графічне вікно: позначте потрібні твіки та натисніть «Застосувати» або «Відкат змін»
@@ -9,8 +9,9 @@
 #     Set-ExecutionPolicy -Scope Process Bypass; .\ApexTune.ps1
 # =====================================================================
 
-param([string]$JobFile, [switch]$AutoResume)
-trap { Add-Type -AssemblyName PresentationFramework; [void][Windows.MessageBox]::Show("$_`n$($_.InvocationInfo.PositionMessage)", 'ApexTune'); break }
+param([string]$JobFile, [switch]$AutoResume, [switch]$Elevated)
+# прихований процес не показує вікон: помилку читає головне вікно
+trap { if ($JobFile) { [Console]::Error.WriteLine("$_ $($_.InvocationInfo.PositionMessage)"); exit 1 }; Add-Type -AssemblyName PresentationFramework; [void][Windows.MessageBox]::Show("$_`n$($_.InvocationInfo.PositionMessage)", 'ApexTune'); break }
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 . (Join-Path $PSScriptRoot 'App\Core\Strings.ps1')
 
@@ -18,8 +19,19 @@ trap { Add-Type -AssemblyName PresentationFramework; [void][Windows.MessageBox]:
 #  Перевірка прав Адміністратора
 # ---------------------------------------------------------------------
 if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-    Write-Host (Tr 'errAdmin') -ForegroundColor Red
-    Read-Host (Tr 'pressEnter') | Out-Null
+    # фоновий процес прихований: чекати на Enter тут не можна
+    if ($JobFile) { [Console]::Error.WriteLine((Tr 'errAdmin')); Exit 1 }
+    # запущено без прав адміністратора: просимо їх через UAC (лише один раз)
+    if (-not $Elevated) {
+        try {
+            $relaunch = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSCommandPath`" -Elevated"
+            if ($AutoResume) { $relaunch += ' -AutoResume' }
+            Start-Process powershell.exe -Verb RunAs -WindowStyle Hidden -ArgumentList $relaunch -ErrorAction Stop
+            Exit
+        } catch { }
+    }
+    Add-Type -AssemblyName PresentationFramework
+    [void][Windows.MessageBox]::Show((Tr 'errAdmin'), 'ApexTune')
     Exit
 }
 
@@ -36,7 +48,7 @@ if (-not $JobFile) {
     }
 }
 
-$AppVersion = '2026.12.2'
+$AppVersion = '2026.12.3'
 $script:AutoResumeSetup = [bool]$AutoResume
 if ($AutoResume) {
     try { Unregister-ScheduledTask -TaskName 'ApexTune-ContinueSetup' -Confirm:$false -ErrorAction SilentlyContinue } catch {}
@@ -64,7 +76,10 @@ $script:RunDone = $false; $script:RecallOn = $false
 . (Join-Path $Root 'App\Features\Setup.ps1')
 . (Join-Path $Root 'App\Features\Uac.ps1')
 . (Join-Path $Root 'App\Features\Programs.ps1')
+. (Join-Path $Root 'App\Features\AppStatus.ps1')
+. (Join-Path $Root 'App\Features\Plan.ps1')
 . (Join-Path $Root 'App\UI\Dialog.ps1')
+. (Join-Path $Root 'App\UI\ApplyDialogs.ps1')
 . (Join-Path $Root 'App\UI\UndoDialog.ps1')
 . (Join-Path $Root 'App\UI\Gui.ps1')
 . (Join-Path $Root 'App\UI\Progress.ps1')

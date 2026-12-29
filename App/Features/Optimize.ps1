@@ -32,10 +32,12 @@ function Do-Step([string]$Key) {
     if ($script:T[$Key] -ne 1 -or $script:Cancelled) { return }
     if (-not (Wait-JobControl)) { $script:Cancelled = $true; return }
     [Console]::Out.WriteLine("##P|$($script:Num)|$($script:Total)|RUN|$(Tr "q_$Key")"); [Console]::Out.Flush()
+    Start-Step
     Log "> $(Tr "q_$Key")" 'Cyan'
     $script:CurrentItem = $Key
     try { & $Blocks[$Key] | Out-Host } catch { Log (Tr 'warnStep' ($_.Exception.Message)) 'Red' }
     $script:CurrentItem = ''
+    $script:LastState = Complete-Step $Key (Tr "q_$Key")
     $script:Num++
     [Console]::Out.WriteLine("##P|$($script:Num)|$($script:Total)|DONE|$(Tr "q_$Key")"); [Console]::Out.Flush()
 }
@@ -68,10 +70,12 @@ function Invoke-Optimize {
 
     $script:T = @{}
     foreach ($i in $Items) { $script:T[$i.K] = [int]($i.K -in $script:GuiSel -and -not $Applied[$i.K]) }
+    foreach ($i in $Items) { if ($i.K -in $script:GuiSel -and $Applied[$i.K]) { Add-Result $i.K $i.Q 'skip' } }
     $hasChanges = @($script:T.Values | Where-Object { $_ -eq 1 }).Count -gt 0
     if (-not $hasChanges) { Log 'Усе вибране вже застосовано.'; return }
     # Точка відновлення створюється автоматично перед будь-якими змінами
-    if ($script:T['RP'] -ne 1) { $script:T['RP'] = 1 }
+    # (повтор невдалих кроків іде одразу після запуску, де точка вже є)
+    if ($script:T['RP'] -ne 1 -and -not $script:IsRetry) { $script:T['RP'] = 1 }
     $script:Total = @($script:T.Values | Where-Object { $_ -eq 1 }).Count
     $script:Num = 0
 
@@ -96,7 +100,14 @@ function Invoke-Optimize {
         Log ("Не вдалося зберегти автобекап налаштувань: {0}" -f $_.Exception.Message) 'DarkYellow'
     }
 
+    $script:LastState = ''
     Do-Step 'RP'
+    if ($script:T['RP'] -eq 1 -and $script:LastState -eq 'fail') {
+        if (-not (Ask-YN "Точку відновлення створити не вдалося, тому повернути всю систему до поточного стану не вийде.`n`nПродовжити без неї? Журнал відкату для окремих пунктів усе одно буде.")) {
+            Log 'Зупинено: точку відновлення не створено, зміни не застосовано.' 'DarkYellow'
+            $script:Cancelled = $true
+        }
+    }
 
     Log "> $(Tr 'sBackup')" 'Cyan'
     reg export "HKCU\Control Panel\Mouse"    "$BackupDir\Mouse.reg"      /y >$null 2>&1
@@ -109,6 +120,15 @@ function Invoke-Optimize {
     # Виконуються лише обрані користувачем кроки
     foreach ($i in $Items) { if ($i.K -notin 'RP', 'CLEAN') { Do-Step $i.K } }
     Do-Step 'CLEAN'
+
+    if ($script:Cancelled) {
+        $did = @($script:Results | ForEach-Object { $_.Id })
+        foreach ($i in $Items) { if ($script:T[$i.K] -eq 1 -and $i.K -notin $did) { Add-Result $i.K $i.Q 'cancel' } }
+        Log "Скасовано: виконано $($script:Num) з $($script:Total) кроків. Решту не змінено." 'DarkYellow'
+        Log (Tr 'logLine' $script:LogPath) 'Yellow'
+        Log (Tr 'backupLine' $BackupDir) 'Yellow'
+        return
+    }
 
     Log ""
     Log "====================================================" 'Green'

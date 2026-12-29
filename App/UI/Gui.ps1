@@ -9,7 +9,7 @@ function Show-Gui {
     [xml]$xaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="ApexTune 2026.12.2" Width="1180" Height="800" MinWidth="940" MinHeight="620"
+        Title="ApexTune 2026.12.3" Width="1180" Height="800" MinWidth="940" MinHeight="620"
         WindowStartupLocation="CenterScreen" Background="#000000" Foreground="#ECEEF1"
         FontFamily="Segoe UI" FontSize="15" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
   <Window.Resources>
@@ -241,6 +241,7 @@ function Show-Gui {
         <Button x:Name="BtnApply" DockPanel.Dock="Right" Background="#4CC28A" Foreground="#FFFFFF" FontWeight="SemiBold" FontSize="15" Padding="30,10" Margin="0"/>
         <Button x:Name="BtnInstall" DockPanel.Dock="Right" Visibility="Collapsed" Background="#4CC28A" Foreground="#FFFFFF" FontWeight="SemiBold" Padding="30,10" Margin="0"/>
         <Button x:Name="BtnAppsClear" DockPanel.Dock="Right" Visibility="Collapsed" Content="Зняти вибір" Margin="0,0,10,0"/>
+        <Button x:Name="BtnUpdateAll" DockPanel.Dock="Left" Visibility="Collapsed" Content="Оновити всі програми" Margin="0,0,10,0"/>
         <TextBlock x:Name="Warn" Foreground="#E5B567" FontSize="13" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,14,0"/>
       </DockPanel>
     </Border>
@@ -253,7 +254,7 @@ function Show-Gui {
     $global:ApexTuneMainWindow = $win
     $brush = New-Object Windows.Media.BrushConverter
     $ui = @{}
-    foreach ($n in 'BtnInstall', 'BtnAppsClear', 'ActionBar', 'PageHint', 'Side', 'SubTabs', 'BtnMore', 'MorePopup', 'WinInfo', 'Nav', 'Hint', 'Search', 'BtnAuto', 'BtnHide', 'BtnCat', 'Toolbar', 'Hub', 'UacPanel', 'SetupPanel', 'AppsPanel', 'RemovePanel', 'SystemPanel', 'SettingsPanel', 'BackupPanel', 'BtnSaveProfile', 'BtnLoadProfile', 'BtnNone', 'PageTitle', 'Scroll', 'Sections', 'Empty', 'BtnUndo', 'BtnApply', 'Warn', 'RunPanel', 'RunPercent', 'RunStep', 'RunBar', 'RunBarLabel', 'RunStatus', 'RunConsole', 'RunPause', 'RunCancel', 'RunStats', 'RunLog', 'HistoryPanel', 'HistoryList', 'HistoryText', 'HistoryRefresh') {
+    foreach ($n in 'BtnInstall', 'BtnAppsClear', 'BtnUpdateAll', 'ActionBar', 'PageHint', 'Side', 'SubTabs', 'BtnMore', 'MorePopup', 'WinInfo', 'Nav', 'Hint', 'Search', 'BtnAuto', 'BtnHide', 'BtnCat', 'Toolbar', 'Hub', 'UacPanel', 'SetupPanel', 'AppsPanel', 'RemovePanel', 'SystemPanel', 'SettingsPanel', 'BackupPanel', 'BtnSaveProfile', 'BtnLoadProfile', 'BtnNone', 'PageTitle', 'Scroll', 'Sections', 'Empty', 'BtnUndo', 'BtnApply', 'Warn', 'RunPanel', 'RunPercent', 'RunStep', 'RunBar', 'RunBarLabel', 'RunStatus', 'RunConsole', 'RunPause', 'RunCancel', 'RunStats', 'RunLog', 'HistoryPanel', 'HistoryList', 'HistoryText', 'HistoryRefresh') {
         $ui[$n] = $win.FindName($n)
     }
     
@@ -825,7 +826,7 @@ function Show-Gui {
         if ($page) { $ui.Empty.Visibility = 'Collapsed' }
         foreach ($name in 'BtnApply', 'Warn') { if ($page -and -not $script:GuiCat.K.Count) { $ui[$name].Visibility = 'Collapsed' } }
         # кнопки встановлення програм закріплені в нижній панелі
-        foreach ($name in 'BtnInstall', 'BtnAppsClear') { $win.FindName($name).Visibility = if ($page -eq 'apps') { 'Visible' } else { 'Collapsed' } }
+        foreach ($name in 'BtnInstall', 'BtnAppsClear', 'BtnUpdateAll') { $win.FindName($name).Visibility = if ($page -eq 'apps') { 'Visible' } else { 'Collapsed' } }
         $ui.ActionBar.Visibility = if ($page -eq 'apps' -or $ui.BtnApply.Visibility -eq 'Visible') { 'Visible' } else { 'Collapsed' }
         & $showSections
         $ui.Scroll.ScrollToTop()
@@ -934,9 +935,11 @@ function Show-Gui {
         if (-not $runState.Done) { return }
         $file = Join-Path $env:TEMP ("ApexTune_live_{0}.xml" -f [guid]::NewGuid().ToString('N'))
         $out = "$file.log"
+        $job.GuiPid = $PID
         $job | Export-Clixml -LiteralPath $file
         $runState.File = $file; $runState.Output = $out; $runState.Position = 0; $runState.Rest = ''
         $runState.Done = $false; $runState.Paused = $false; $runState.Action = [string]$job.Action
+        $runState.Job = $job; $runState.Summary = $null; $runState.StepWarn = 0; $runState.StepBad = 0; $runState.StepErrorsStart = 0; $runState.StepWarningsStart = 0
         $runState.Success = 0; $runState.Warning = 0; $runState.Errors = 0; $runState.Started = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss'); $runState.LogFile = $null
         $ui.RunStats.Text = '✓ 0  ·  ! 0  ·  × 0'
         $ui.RunPanel.Visibility = 'Visible'
@@ -946,7 +949,7 @@ function Show-Gui {
         $ui.RunStep.Text = 'Запуск завдання...'; $ui.RunStatus.Text = 'Працює у фоновому процесі'; $ui.RunConsole.Document.Blocks.Clear(); & $appendConsole '> Запуск фонового процесу...' 'info'
         $ui.RunPause.Content = 'Пауза'; $ui.RunPause.IsEnabled = $true
         $ui.RunCancel.IsEnabled = $true; $ui.RunCancel.Content = 'Скасувати'
-        foreach ($name in 'BtnAuto','BtnCat','BtnNone','BtnSaveProfile','BtnLoadProfile','BtnApply','BtnUndo','BtnHide','Search','BtnInstall','BtnAppsClear') { $ui[$name].IsEnabled = $false }
+        foreach ($name in 'BtnAuto','BtnCat','BtnNone','BtnSaveProfile','BtnLoadProfile','BtnApply','BtnUndo','BtnHide','Search','BtnInstall','BtnAppsClear','BtnUpdateAll','AppsPanel') { $ui[$name].IsEnabled = $false }
         $args = "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $Root 'ApexTune.ps1')`" -JobFile `"$file`""
         try {
             $runState.Process = Start-Process powershell.exe -PassThru -WindowStyle Hidden -RedirectStandardOutput $out -RedirectStandardError "$file.err" -ArgumentList $args -ErrorAction Stop
@@ -956,7 +959,7 @@ function Show-Gui {
             $runState.Done = $true
             $ui.RunStatus.Text = 'Не вдалося запустити фонове завдання'
             & $appendConsole $_.Exception.Message 'error'
-            foreach ($name in 'BtnAuto','BtnCat','BtnNone','BtnSaveProfile','BtnLoadProfile','BtnApply','BtnUndo','BtnHide','Search','BtnInstall','BtnAppsClear') { $ui[$name].IsEnabled = $true }
+            foreach ($name in 'BtnAuto','BtnCat','BtnNone','BtnSaveProfile','BtnLoadProfile','BtnApply','BtnUndo','BtnHide','Search','BtnInstall','BtnAppsClear','BtnUpdateAll','AppsPanel') { $ui[$name].IsEnabled = $true }
             $ui.RunCancel.IsEnabled = $true; $ui.RunCancel.Content = 'Приховати'
         }
     }
@@ -983,7 +986,23 @@ function Show-Gui {
             $lines = $chunk -split "`n"; $runState.Rest = $lines[-1]
             foreach ($line in @($lines | Select-Object -First ($lines.Count - 1))) {
                 $line = $line.TrimEnd()
-                if ($line -match '^##Q\|GPU\|([A-Za-z0-9_-]+)$') {
+                if ($line -match '^##Q\|ASK\|([0-9a-f]{32})\|([A-Za-z0-9+/=]+)$') {
+                    # запитання фонового процесу показуємо у вікні, яке належить головному
+                    $responsePath = "$($runState.File).$($Matches[1]).response"
+                    $askData = $Matches[2]; $answer = ''
+                    $statusBefore = $ui.RunStatus.Text
+                    try {
+                        $ask = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($askData)) | ConvertFrom-Json
+                        $ui.RunStatus.Text = 'Очікую вашої відповіді'
+                        if ($win.WindowState -eq 'Minimized') { $win.WindowState = 'Normal' }
+                        [void]$win.Activate()
+                        $answer = [string](Show-Msg ([string]$ask.Text) ([string]$ask.Title) ([string]$ask.Buttons) ([string]$ask.Icon))
+                    } catch { & $appendConsole "Не вдалося показати запитання: $($_.Exception.Message)" 'error' }
+                    $ui.RunStatus.Text = $statusBefore
+                    # спершу тимчасовий файл, щоб процес не прочитав порожню відповідь
+                    Set-Content -LiteralPath "$responsePath.tmp" -Value $answer -Encoding ASCII
+                    Move-Item -LiteralPath "$responsePath.tmp" -Destination $responsePath -Force
+                } elseif ($line -match '^##Q\|GPU\|([A-Za-z0-9_-]+)$') {
                     $requestId = $Matches[1]
                     $choice = $null
                     [xml]$choiceXaml = @'
@@ -1027,19 +1046,26 @@ function Show-Gui {
                         $runState.StepWarningsStart = $runState.Warning
                         & $appendConsole "▶ $name" 'step'
                     } elseif ($runState.Errors -gt $runState.StepErrorsStart) {
+                        $runState.StepBad++
                         & $appendConsole "⚠ $name — завершено з помилками" 'error'
                     } elseif ($runState.Warning -gt $runState.StepWarningsStart) {
+                        $runState.StepWarn++
                         & $appendConsole "! $name — завершено з попередженнями" 'warning'
                     } else {
+                        $runState.Success++
                         & $appendConsole "✓ $name" 'success'
                     }
+                    # лічильник рахує завершені кроки, а не рядки журналу
+                    $ui.RunStats.Text = "✓ $($runState.Success)  ·  ! $($runState.StepWarn)  ·  × $($runState.StepBad)"
+                } elseif ($line -match '^##R\|([A-Za-z0-9+/=]+)$') {
+                    # окремий крок: у PowerShell 5.1 ConvertFrom-Json віддає масив одним об'єктом
+                    $parsed = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Matches[1])) | ConvertFrom-Json
+                    $runState.Summary = @($parsed)
                 } elseif ($line -match '^##L\|(success|warning|error|step|info)\|(.*)$') {
                     $kind = $Matches[1]; $message = $Matches[2]
                     & $appendConsole $message $kind
-                    if ($kind -eq 'success') { $runState.Success++ }
-                    elseif ($kind -eq 'warning') { $runState.Warning++ }
+                    if ($kind -eq 'warning') { $runState.Warning++ }
                     elseif ($kind -eq 'error') { $runState.Errors++ }
-                    $ui.RunStats.Text = "✓ $($runState.Success)  ·  ! $($runState.Warning)  ·  × $($runState.Errors)"
                     if ($kind -eq 'error') { $ui.RunStatus.Text = 'Виявлено помилку' }
                     elseif ($kind -eq 'warning') { $ui.RunStatus.Text = 'Є попередження' }
                 } elseif ($line) {
@@ -1064,6 +1090,8 @@ function Show-Gui {
             $meta | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $historyDir ("ApexTune_run_{0}.json" -f (Get-Date -Format 'yyyyMMdd_HHmmss_fff'))) -Encoding UTF8
         } catch { & $appendConsole "Не вдалося зберегти метадані історії: $($_.Exception.Message)" 'warning' }
         $realErr = $runState.Errors
+        $cancelled = Test-Path -LiteralPath "$($runState.File).cancel"
+        if (@($runState.Summary | Where-Object { $_.State -eq 'cancel' }).Count) { $cancelled = $true }
         if ($realErr -gt 0) { $ui.RunStatus.Text = "Завершено з помилками: $realErr"; & $appendConsole "ПОМИЛКИ: $realErr" 'error' }
         elseif ($err) { $ui.RunStatus.Text = 'Завершено. За потреби перезавантажте Windows.'; & $appendConsole ("Примітка з фонового процесу: " + $err.Trim()) 'warning' }
         else { $ui.RunStatus.Text = 'Завершено. За потреби перезавантажте Windows.'; & $appendConsole '> Завершено.' 'success' }
@@ -1071,9 +1099,13 @@ function Show-Gui {
         $ui.RunBar.Value = 100; $ui.RunPercent.Text = '100%'
         $ui.RunStep.Text = if ($realErr -gt 0) { 'Операцію завершено з помилками' } else { 'Операцію завершено' }
         $ui.RunBarLabel.Text = if ($realErr -gt 0) { 'Завершено · потрібна перевірка' } else { 'Усі кроки завершено' }
+        if ($cancelled) {
+            $ui.RunStep.Text = 'Операцію скасовано'; $ui.RunBarLabel.Text = 'Виконано не всі кроки'
+            $ui.RunStatus.Text = 'Скасовано. Виконані кроки збережено в журналі відкату.'
+        }
         $ui.RunPause.IsEnabled = $false; $ui.RunCancel.IsEnabled = $true; $ui.RunCancel.Content = 'Приховати'
         if ($realErr -gt 0 -or $err) { $ui.RunConsole.Visibility = 'Visible' }
-        foreach ($name in 'BtnAuto','BtnCat','BtnNone','BtnSaveProfile','BtnLoadProfile','BtnApply','BtnUndo','BtnHide','Search','BtnInstall','BtnAppsClear') { $ui[$name].IsEnabled = $true }
+        foreach ($name in 'BtnAuto','BtnCat','BtnNone','BtnSaveProfile','BtnLoadProfile','BtnApply','BtnUndo','BtnHide','Search','BtnInstall','BtnAppsClear','BtnUpdateAll','AppsPanel') { $ui[$name].IsEnabled = $true }
         if ($runState.Action -eq 'apply') {
             foreach ($k in $boxes.Keys) {
                 if ($boxes[$k].IsChecked -and -not $applied[$k] -and (Test-Applied $k)) { $applied[$k] = $true }
@@ -1100,7 +1132,19 @@ function Show-Gui {
             }
             & $refresh
         }
-        } catch { }
+        if ($runState.Action -in 'install', 'update', 'updateall') { Start-AppStatus }
+        if ($runState.Summary) {
+            $job = $runState.Job
+            # твіки повторюємо і після зауважень, програми лише після помилок і скасування
+            $states = if ($job.Action -eq 'apply') { 'fail', 'warn', 'cancel' } else { 'fail', 'cancel' }
+            $again = @($runState.Summary | Where-Object { $_.State -in $states } | ForEach-Object { $_.Id })
+            if (Show-Summary $runState.Summary $again.Count $cancelled) {
+                if ($job.Action -eq 'apply') { & $startEmbedded @{ Action = 'apply'; Sel = $again; Revert = @(); Apps = $job.Apps; Retry = $true } }
+                elseif ($job.Action -eq 'updateall') { & $startEmbedded @{ Action = 'updateall' } }
+                else { & $startEmbedded @{ Action = $job.Action; Install = $again } }
+            }
+        }
+        } catch { & $appendConsole "Внутрішня помилка вікна: $($_.Exception.Message)" 'error' }
     })
     $ui.RunLog.Add_Click({ $ui.RunConsole.Visibility = if ($ui.RunConsole.Visibility -eq 'Visible') { 'Collapsed' } else { 'Visible' } })
     $ui.RunPause.Add_Click({
@@ -1142,11 +1186,23 @@ function Show-Gui {
     $ui.BtnApply.Add_Click({
         $sel = @($boxes.Keys | Where-Object { $boxes[$_].IsChecked -and -not $applied[$_] }); $back = @($applied.Keys | Where-Object { -not $boxes[$_].IsChecked })
         if (-not $sel.Count -and -not $back.Count) { (Show-Msg ('Нічого не вибрано для застосування або відкату.') ('ApexTune') ('OK') ('Information')) | Out-Null; return }
-        $msg = "Застосувати вибрані пункти: $($sel.Count). Відкотити: $($back.Count)."
+        $apps = @()
+        if ('APPS' -in $sel) {
+            $apps = Show-AppPicker @(Get-BundledApps)
+            if ($null -eq $apps) { return }
+            if (-not $apps.Count) {
+                $boxes['APPS'].IsChecked = $false
+                $sel = @($sel | Where-Object { $_ -ne 'APPS' })
+                if (-not $sel.Count -and -not $back.Count) { return }
+            }
+        }
+        $msg = "Застосувати вибрані пункти: $($sel.Count). Відкотити: $($back.Count). Нижче старі та нові значення."
         if ($ui.Warn.Text) { $msg += "`n`n$($ui.Warn.Text) (видалення програм/OneDrive або очищення файлів і кешу)." }
         $risky = @($sel | Where-Object { $script:IsLaptop -and $laptopNotes.ContainsKey($_) })
         if ($risky.Count) { $msg += "`n`n⚠ Це ноутбук. Серед вибраного є пункти, не бажані для нього:`n" + (@($risky | ForEach-Object { $k = $_; "• " + ($Items | Where-Object { $_.K -eq $k }).Q }) -join "`n") }
-        if ((Show-Msg ($msg) ('ApexTune') ('YesNo') ('Question')) -eq 'Yes') { $script:GuiSel = $sel; $script:GuiRevert = $back; & $startEmbedded @{ Action = 'apply'; Sel = $sel; Revert = $back } }
+        $win.Cursor = 'Wait'
+        try { $plan = @(Get-ChangePlan $sel $apps) + @(Get-RevertPlan $back) } finally { $win.Cursor = $null }
+        if (Show-ChangePlan $msg $plan) { $script:GuiSel = $sel; $script:GuiRevert = $back; & $startEmbedded @{ Action = 'apply'; Sel = $sel; Revert = $back; Apps = $apps } }
     })
     if (-not $script:LastCat) { $script:LastCat = 'Ігри' }
     $startPage = [Math]::Max(0, [array]::IndexOf(@($categories | ForEach-Object { $_.T }), $script:LastCat))
@@ -1155,7 +1211,7 @@ function Show-Gui {
     & $refresh
 
     # Вікно показується одразу, а стан пунктів перевіряється по одному вже після цього
-    $lockNames = 'BtnAuto', 'BtnCat', 'BtnNone', 'BtnHide', 'BtnMore', 'BtnApply', 'BtnUndo', 'Hub', 'BtnInstall', 'SetupPanel'
+    $lockNames = 'BtnAuto', 'BtnCat', 'BtnNone', 'BtnHide', 'BtnMore', 'BtnApply', 'BtnUndo', 'Hub', 'BtnInstall', 'BtnUpdateAll', 'AppsPanel', 'SetupPanel'
     foreach ($name in $lockNames) { $ui[$name].IsEnabled = $false }
     foreach ($c in $boxes.Values) { $c.IsEnabled = $false }
     $ui.WinInfo.Text = 'Перевіряю стан системи…'

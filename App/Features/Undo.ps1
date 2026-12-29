@@ -104,6 +104,7 @@ function Invoke-Revert([string[]]$Keys) {
         if ($left) { $left | Export-Csv -LiteralPath $journal -NoTypeInformation -Encoding UTF8 }
         else { Remove-Item -LiteralPath $journal -Force }
     }
+    if ($script:Ctl -and (Test-Path -LiteralPath "$($script:Ctl).cancel")) { Log "Відкат скасовано: повернуто $($step - $failed) з $total записів." 'DarkYellow'; return }
     if ($failed) { Log "Відкат завершено, не вдалося повернути записів: $failed. Вони лишилися в журналі." 'DarkYellow' }
     else { Log 'Вибрані твіки відкочено. Перезавантажте ПК.' 'Green' }
     $script:RunDone = $true
@@ -148,6 +149,7 @@ function Invoke-Restore([string]$Folder) {
         [Console]::Out.WriteLine("##P|$done|$total|DONE|$label"); [Console]::Out.Flush()
     }
 
+    if ($script:Ctl -and (Test-Path -LiteralPath "$($script:Ctl).cancel")) { Log "Відкат скасовано: оброблено $done з $total записів." 'DarkYellow'; return }
     Log (Tr 'undoDone') 'Green'
     Log (Tr 'undoNot') 'Gray'
     Log (Tr 'undoFiles' $Dir) 'Gray'

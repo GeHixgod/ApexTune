@@ -49,11 +49,16 @@ function global:Show-Msg {
         try { $w.Owner = $global:ApexTuneMainWindow; $w.WindowStartupLocation = 'CenterOwner' } catch { $w.WindowStartupLocation = 'CenterScreen' }
     } else { $w.WindowStartupLocation = 'CenterScreen' }
     $list = @()
-    if ($Buttons -eq 'YesNo') { $list += , @('Yes', 'Так'); $list += , @('No', 'Ні') } else { $list += , @('OK', 'Гаразд') }
+    if ($Buttons -like 'Choice:*') {
+        # довільні варіанти: 'Choice:AMD|Intel'; повертається назва варіанта або порожній рядок
+        foreach ($option in $Buttons.Substring(7) -split '\|') { $list += , @($option, $option) }
+        $list += , @('No', 'Пропустити')
+    }
+    elseif ($Buttons -eq 'YesNo') { $list += , @('Yes', 'Так'); $list += , @('No', 'Ні') } else { $list += , @('OK', 'Гаразд') }
     foreach ($pair in $list) {
         $b = New-Object Windows.Controls.Button
         $b.Content = $pair[1]; $b.Tag = $pair[0]
-        if ($pair[0] -ne 'No') { $b.IsDefault = $true; $b.Background = $brush.ConvertFromString('#4CC28A'); $b.Foreground = $brush.ConvertFromString('#FFFFFF') }
+        if ($pair[0] -ne 'No') { $b.IsDefault = ($Buttons -notlike 'Choice:*'); $b.Background = $brush.ConvertFromString('#4CC28A'); $b.Foreground = $brush.ConvertFromString('#FFFFFF') }
         else { $b.IsCancel = $true }
         $b.Add_Click({ $win = [Windows.Window]::GetWindow($this); $win.Tag = $this.Tag; $win.Close() })
         [void]$w.FindName('Row').Children.Add($b)

@@ -155,6 +155,11 @@ function Open-Site([string[]]$Urls) {
 }
 
 function Select-Vendor([string]$What, [string[]]$Options) {
+    if ($script:Ctl) {
+        $c = Show-Msg "Не вдалося визначити $What. Оберіть виробника:" 'ApexTune' ('Choice:' + ($Options -join '|')) 'Question'
+        if ($c -in $Options) { return $c }
+        return
+    }
     Write-Host "    Не вдалося визначити $What."
     for ($i = 0; $i -lt $Options.Count; $i++) { Write-Host "      [$($i + 1)] $($Options[$i])" }
     $c = Read-Host '    Ваш вибір (Enter - пропустити)'

@@ -1,4 +1,4 @@
-﻿# ApexTune 2026.12.2: вкладки «Програми» та «Видалення»
+﻿# ApexTune 2026.12.3: вкладки «Програми» та «Видалення»
 $script:AppList = @(Import-Csv -LiteralPath (Join-Path $Root 'App\Catalog\apps.csv') -Encoding UTF8)
 
 # Значок 28x28; поки картинки немає, видно першу літеру
@@ -19,15 +19,15 @@ function New-IconTile([string]$Name, $Source) {
     return $grid
 }
 
-function Get-WebIcon($App) {
-    if ($App.Icon -eq 'none') { return $null }
-    $url = if ($App.Icon) { $App.Icon } else { "https://www.google.com/s2/favicons?sz=64&domain=$(([uri]$App.Url).Host)" }
+# Значки лежать поруч із програмою: каталог не звертається до сторонніх сайтів
+function Get-CatalogIcon($App) {
+    $path = Join-Path $Root "App\Assets\Apps\$($App.Id -replace '[^\w.+-]', '_').png"
+    if (-not (Test-Path -LiteralPath $path)) { return $null }
     try {
-        # віддалена картинка завантажується у фоні й не блокує вікно
         $bi = New-Object Windows.Media.Imaging.BitmapImage
         $bi.BeginInit()
-        $bi.UriSource = [uri]$url
-        $bi.DecodePixelWidth = 56
+        $bi.CacheOption = 'OnLoad'
+        $bi.UriSource = [uri]$path
         $bi.EndInit()
         return $bi
     } catch { return $null }
@@ -134,30 +134,61 @@ function Install-Winget {
     return $null
 }
 
-function Install-Apps([string[]]$Ids) {
-    $script:LogPath = Join-Path $Root "ApexTune_apps_$(Get-Date -Format 'yyyyMMdd_HHmmss').txt"
+function Install-Apps([string[]]$Ids, [switch]$Update) {
+    $script:LogPath = Join-Path $LogDir "ApexTune_apps_$(Get-Date -Format 'yyyyMMdd_HHmmss').txt"
     $selected = @($script:AppList | Where-Object { $_.Id -in $Ids })
     $winget = Get-WingetPath
-    if (-not $winget -and @($selected | Where-Object { $_.Name -ne 'Spotify' })) { $winget = Install-Winget }
+    if (-not $winget -and @($selected | Where-Object { $_.Name -ne 'Spotify' -and $_.Id -notlike 'web:*' })) { $winget = Install-Winget }
     $total = $selected.Count; $done = 0
     foreach ($app in $selected) {
         if (-not (Wait-JobControl)) { break }
         [Console]::Out.WriteLine("##P|$done|$total|RUN|$($app.Name)"); [Console]::Out.Flush()
+        Start-Step
         Log "> $($app.Name)" 'Cyan'
         try {
-            # Spotify не встановлюється з правами адміністратора
-            if (-not $winget -or $app.Name -eq 'Spotify') {
+            # Id виду web:Назва: програми немає у winget, відкриваємо офіційну сторінку завантаження
+            if ($app.Id -like 'web:*') {
+                Log '    Немає у winget: завантажте інсталятор з офіційної сторінки, яка відкрилася.' 'DarkYellow'
+                Open-AppSite $app
+            } elseif (-not $winget -or $app.Name -eq 'Spotify') {
+                # Spotify не встановлюється з правами адміністратора
+                Log '    Завантажте інсталятор з офіційного сайту, який відкрився.' 'DarkYellow'
                 Open-AppSite $app
             } else {
-                & $winget install --id $app.Id -e --source winget --accept-source-agreements --accept-package-agreements
+                $verb = if ($Update) { 'upgrade' } else { 'install' }
+                & $winget $verb --id $app.Id -e --source winget --accept-source-agreements --accept-package-agreements
                 if ($LASTEXITCODE -eq 0) { Log '    Готово.' 'Green' }
-                elseif ($LASTEXITCODE -in -1978335189, -1978335135) { Log '    Вже встановлено.' 'DarkGray' }
-                else { Log "    winget: код $LASTEXITCODE." 'DarkYellow'; Open-AppSite $app }
+                elseif ($LASTEXITCODE -in -1978335189, -1978335135) { Log $(if ($Update) { '    Новішої версії немає.' } else { '    Вже встановлено.' }) 'DarkGray' }
+                elseif ($Update) { Log "    Не вдалося оновити: winget повернув код $LASTEXITCODE. Закрийте програму й повторіть." 'Red' }
+                else { Log "    Не вдалося встановити: winget повернув код $LASTEXITCODE. Відкриваю офіційний сайт." 'Red'; Open-AppSite $app }
             }
         } catch { Log "    Помилка: $($_.Exception.Message)" 'Red' }
+        $null = Complete-Step $app.Id $app.Name
         $done++
         [Console]::Out.WriteLine("##P|$done|$total|DONE|$($app.Name)"); [Console]::Out.Flush()
     }
+    foreach ($app in $selected | Select-Object -Skip $done) { Add-Result $app.Id $app.Name 'cancel' }
+}
+
+# Усі програми на ПК, для яких winget знає новішу версію, а не лише з каталогу
+function Update-AllApps {
+    $script:LogPath = Join-Path $LogDir "ApexTune_apps_$(Get-Date -Format 'yyyyMMdd_HHmmss').txt"
+    $title = 'Оновлення всіх програм'
+    if (-not (Wait-JobControl)) { Add-Result 'all' $title 'cancel'; return }
+    [Console]::Out.WriteLine("##P|0|1|RUN|$title"); [Console]::Out.Flush()
+    Start-Step
+    Log "> $title" 'Cyan'
+    $winget = Get-WingetPath
+    if (-not $winget) { $winget = Install-Winget }
+    if (-not $winget) { Log '    winget недоступний, оновити програми не можна.' 'Red' }
+    else {
+        & $winget upgrade --all --accept-source-agreements --accept-package-agreements
+        if ($LASTEXITCODE -eq 0) { Log '    Готово.' 'Green' }
+        elseif ($LASTEXITCODE -eq -1978335189) { Log '    Усі програми вже оновлені.' 'Green' }
+        else { Log "    Частину програм оновити не вдалося (код $LASTEXITCODE). Подробиці в журналі вище." 'Red' }
+    }
+    $null = Complete-Step 'all' $title
+    [Console]::Out.WriteLine("##P|1|1|DONE|$title"); [Console]::Out.Flush()
 }
 
 function Get-InstalledApps {
@@ -170,7 +201,7 @@ function Get-InstalledApps {
 }
 
 function Uninstall-App($App) {
-    $script:LogPath = Join-Path $Root "ApexTune_uninstall_$(Get-Date -Format 'yyyyMMdd_HHmmss').txt"
+    $script:LogPath = Join-Path $LogDir "ApexTune_uninstall_$(Get-Date -Format 'yyyyMMdd_HHmmss').txt"
     Log "> Видалення: $($App.DisplayName)" 'Cyan'
     try {
         $cmd = [Environment]::ExpandEnvironmentVariables($App.UninstallString).Trim()
@@ -200,6 +231,10 @@ function Initialize-AppPages($Window, $AppsPanel, $RemovePanel) {
     $note.Text = if (Get-Command winget.exe -ErrorAction SilentlyContinue) { 'Встановлення через winget. Позначаючи програми, ви приймаєте їхні ліцензії та умови джерела winget.' } else { 'winget не знайдено: перед встановленням програм він завантажиться з Microsoft (потрібен інтернет).' }
     $note.TextWrapping = 'Wrap'; $note.Margin = '0,0,0,10'
     [void]$AppsPanel.Children.Add($note)
+    $script:AppStatusText = New-Object Windows.Controls.TextBlock
+    $script:AppStatusText.Foreground = '#8BE8BD'; $script:AppStatusText.TextWrapping = 'Wrap'; $script:AppStatusText.Margin = '0,0,0,6'
+    [void]$AppsPanel.Children.Add($script:AppStatusText)
+    $script:AppCards = @{}
     foreach ($group in $script:AppList | Group-Object Group) {
         $h = New-Object Windows.Controls.TextBlock
         $h.Text = $group.Name; $h.FontWeight = 'Bold'; $h.Margin = '0,8,0,8'
@@ -209,7 +244,7 @@ function Initialize-AppPages($Window, $AppsPanel, $RemovePanel) {
             $c = New-Object Windows.Controls.CheckBox
             $row = New-Object Windows.Controls.StackPanel
             $row.Orientation = 'Horizontal'
-            [void]$row.Children.Add((New-IconTile $app.Name (Get-WebIcon $app)))
+            [void]$row.Children.Add((New-IconTile $app.Name (Get-CatalogIcon $app)))
             $name = New-Object Windows.Controls.TextBlock
             $name.Text = $app.Name; $name.VerticalAlignment = 'Center'
             $open = $app.Repo -ne ''
@@ -217,6 +252,10 @@ function Initialize-AppPages($Window, $AppsPanel, $RemovePanel) {
             $info.Width = 260; $info.VerticalAlignment = 'Center'
             $name.TextWrapping = 'Wrap'
             [void]$info.Children.Add($name)
+            # заповнюється після фонової перевірки (AppStatus.ps1)
+            $pill = New-Object Windows.Controls.TextBlock
+            $pill.FontSize = 11.5; $pill.FontWeight = 'SemiBold'; $pill.Foreground = '#8BE8BD'; $pill.Margin = '0,2,0,0'; $pill.TextWrapping = 'Wrap'; $pill.Visibility = 'Collapsed'
+            [void]$info.Children.Add($pill)
             if ($open) {
                 $badge = New-Object Windows.Controls.Border
                 $badge.Background = '#181818'; $badge.CornerRadius = '4'; $badge.Padding = '5,0'; $badge.HorizontalAlignment = 'Left'; $badge.Margin = '0,3,0,0'
@@ -236,8 +275,19 @@ function Initialize-AppPages($Window, $AppsPanel, $RemovePanel) {
             $link.FontSize = 11.5; $link.Padding = '8,4'; $link.Margin = '0'; $link.VerticalAlignment = 'Center'
             # explorer.exe відкриває браузер без прав адміністратора
             $link.Add_Click({ Start-Process explorer.exe $this.Tag })
-            $link.HorizontalAlignment = 'Left'
-            [void]$info.Children.Add($link)
+            $update = New-Object Windows.Controls.Button
+            $update.Tag = $app; $update.Visibility = 'Collapsed'
+            $update.FontSize = 11.5; $update.Padding = '8,4'; $update.Margin = '0,0,8,0'; $update.Background = '#4CC28A'; $update.Foreground = '#FFFFFF'
+            $update.Add_Click({
+                if (-not $script:StartGuiJob) { return }
+                if ((Show-Msg "Оновити $($this.Tag.Name)? Якщо програма відкрита, збережіть роботу й закрийте її." 'ApexTune' 'YesNo' 'Question') -ne 'Yes') { return }
+                & $script:StartGuiJob @{ Action = 'update'; Install = @($this.Tag.Id) }
+            })
+            $buttons = New-Object Windows.Controls.WrapPanel
+            [void]$buttons.Children.Add($update)
+            [void]$buttons.Children.Add($link)
+            [void]$info.Children.Add($buttons)
+            $script:AppCards[$app.Id] = @{ Pill = $pill; Update = $update }
             $c.Content = $row; $c.Width = 410; $c.Margin = '0,0,8,8'; $c.Foreground = $Window.Foreground; $c.Uid = $app.Id
             $script:AppBoxes += $c
             [void]$wrap.Children.Add($c)
@@ -253,6 +303,12 @@ function Initialize-AppPages($Window, $AppsPanel, $RemovePanel) {
     foreach ($c in $script:AppBoxes) { $c.Add_Checked($script:UpdateInstall); $c.Add_Unchecked($script:UpdateInstall) }
     $Window.FindName('BtnAppsClear').Add_Click({ foreach ($c in $script:AppBoxes) { $c.IsChecked = $false } })
     & $script:UpdateInstall
+    $Window.FindName('BtnUpdateAll').Add_Click({
+        if (-not $script:StartGuiJob) { return }
+        if ((Show-Msg 'Оновити всі програми на ПК, для яких winget має новішу версію? Збережіть роботу: деякі програми можуть закритися або перезапуститися.' 'ApexTune' 'YesNo' 'Question') -ne 'Yes') { return }
+        & $script:StartGuiJob @{ Action = 'updateall' }
+    })
+    Start-AppStatus
     $script:InstallBtn.Add_Click({
         $ids = @($script:AppBoxes | Where-Object { $_.IsChecked } | ForEach-Object { $_.Uid })
         if (-not $ids) { (Show-Msg ('Позначте хоча б одну програму.') ('ApexTune')) | Out-Null; return }

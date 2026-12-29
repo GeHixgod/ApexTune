@@ -1,4 +1,23 @@
-﻿# ---------------------------------------------------------------------
+﻿# Вбудовані програми, які можна видалити: пакет -> назва для вікна вибору
+$BundledApps = [ordered]@{
+    'Clipchamp.Clipchamp' = 'Clipchamp'; 'Microsoft.BingNews' = 'Новини'; 'Microsoft.BingWeather' = 'Погода'; 'Microsoft.BingSearch' = 'Пошук Bing'
+    'Microsoft.MicrosoftSolitaireCollection' = 'Solitaire Collection'; 'Microsoft.WindowsFeedbackHub' = 'Центр відгуків'; 'Microsoft.GetHelp' = 'Технічна підтримка'
+    'Microsoft.Getstarted' = 'Поради'; 'Microsoft.Windows.DevHome' = 'Dev Home'; 'Microsoft.549981C3F5F10' = 'Cortana'; 'Microsoft.Copilot' = 'Copilot'
+    'Microsoft.MicrosoftOfficeHub' = 'Microsoft 365 (Office)'; 'Microsoft.Todos' = 'Microsoft To Do'; 'Microsoft.PowerAutomateDesktop' = 'Power Automate'
+    'MicrosoftTeams' = 'Teams (старий)'; 'MSTeams' = 'Microsoft Teams'; 'Microsoft.OutlookForWindows' = 'Outlook (новий)'
+    'MicrosoftCorporationII.QuickAssist' = 'Швидка допомога'; 'MicrosoftCorporationII.MicrosoftFamily' = 'Family'; 'Microsoft.People' = 'Люди'
+    'Microsoft.ZuneVideo' = 'Кіно й ТБ'; 'Microsoft.WindowsMaps' = 'Карти'; 'Microsoft.MixedReality.Portal' = 'Mixed Reality Portal'
+}
+
+# читаємо реєстр замість повільного Get-AppxPackage / DISM
+function Get-BundledApps {
+    $found = @(Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Appx\AppxAllUserStore\Applications',
+        'HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages' -ErrorAction SilentlyContinue |
+        ForEach-Object { ($_.PSChildName -split '_')[0] })
+    $BundledApps.Keys | Where-Object { $_ -in $found }
+}
+
+# ---------------------------------------------------------------------
 #  Блоки твіків
 # ---------------------------------------------------------------------
 $Blocks = @{
@@ -7,7 +26,9 @@ $Blocks = @{
         Act $true {
             Set-Reg 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore' 'SystemRestorePointCreationFrequency' 0 -NoUndo
             Enable-ComputerRestore -Drive "$env:SystemDrive" -ErrorAction SilentlyContinue
-            Checkpoint-Computer -Description "Before ApexTune optimization" -RestorePointType MODIFY_SETTINGS -ErrorAction Stop
+            Checkpoint-Computer -Description "Before ApexTune optimization" -RestorePointType MODIFY_SETTINGS -ErrorAction Stop -WarningAction SilentlyContinue -WarningVariable rpWarning
+            # Windows не вважає помилкою пропуск точки, а лише попереджає
+            if ($rpWarning) { throw "$rpWarning" }
         }
     }
 
@@ -44,7 +65,6 @@ $Blocks = @{
                 Remove-Item "$tmp\*" -Recurse -Force -ErrorAction SilentlyContinue
                 Remove-Item "$wt\*"  -Recurse -Force -ErrorAction SilentlyContinue
             }
-            ipconfig /flushdns | Out-Null
         }
     }
 
@@ -177,7 +197,13 @@ $Blocks = @{
         }
 
         Act ($state -eq 'Enabled') {
-            Set-WindowsReservedStorageState -State Disabled -ErrorAction Stop | Out-Null
+            try { Set-WindowsReservedStorageState -State Disabled -ErrorAction Stop -WarningAction SilentlyContinue | Out-Null }
+            catch {
+                # 0x800f0975: сховище саме використовується, зазвичай оновленням Windows
+                if ("$($_.Exception.Message) $($_.Exception.HResult.ToString('x8'))" -notmatch '800f0975') { throw }
+                Log '  Reserved Storage зараз зайняте (найчастіше оновленням Windows). Завершіть оновлення, перезавантажте ПК і повторіть.' 'DarkYellow'
+                return
+            }
             Add-Undo 'action' 'rstorage_on'
         }
     }
@@ -211,33 +237,26 @@ $Blocks = @{
     }
 
     'APPS' = {
-        $names = 'Clipchamp.Clipchamp', 'Microsoft.BingNews', 'Microsoft.BingWeather', 'Microsoft.BingSearch',
-                 'Microsoft.MicrosoftSolitaireCollection', 'Microsoft.WindowsFeedbackHub', 'Microsoft.GetHelp',
-                 'Microsoft.Getstarted', 'Microsoft.Windows.DevHome', 'Microsoft.549981C3F5F10', 'Microsoft.Copilot',
-                 'Microsoft.MicrosoftOfficeHub', 'Microsoft.Todos', 'Microsoft.PowerAutomateDesktop', 'MicrosoftTeams',
-                 'MSTeams', 'Microsoft.OutlookForWindows', 'MicrosoftCorporationII.QuickAssist',
-                 'MicrosoftCorporationII.MicrosoftFamily', 'Microsoft.People', 'Microsoft.ZuneVideo',
-                 'Microsoft.WindowsMaps', 'Microsoft.MixedReality.Portal'
-        # під час перевірки читаємо реєстр замість повільного Get-AppxPackage / DISM
+        # $AppsPick: вибір користувача у вікні перед застосуванням
+        $names = @($BundledApps.Keys | Where-Object { -not $script:AppsPick -or $_ -in $script:AppsPick })
         if ($script:Scan) {
-            $staged = @(Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Appx\AppxAllUserStore\Applications' -ErrorAction SilentlyContinue |
-                Where-Object { $names -contains ($_.PSChildName -split '_')[0] })
-            $userPkgs = @(Get-ChildItem 'HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages' -ErrorAction SilentlyContinue |
-                Where-Object { $names -contains ($_.PSChildName -split '_')[0] })
-            Act (($userPkgs.Count + $staged.Count) -gt 0) {}
+            Act (@(Get-BundledApps | Where-Object { $_ -in $names }).Count -gt 0) {}
             return
         }
+        Log '  Шукаю вбудовані програми...'
         $found = @(Get-AppxPackage -AllUsers -ErrorAction SilentlyContinue | Where-Object { $names -contains $_.Name })
         $prov  = @(Get-AppxProvisionedPackage -Online -ErrorAction SilentlyContinue | Where-Object { $names -contains $_.DisplayName })
         Act (($found.Count + $prov.Count) -gt 0) {
             $list = @($found.Name) + @($prov.DisplayName) | Where-Object { $_ } | Sort-Object -Unique
             Log ("Буде видалено:`n  " + ($list -join "`n  ")) 'Yellow'
-            if (-not (Ask-YN 'Видалити ці програми разом з їхніми даними')) { return }
+            if (-not $script:AppsPick -and -not (Ask-YN ("Видалити ці програми разом з їхніми даними?`n`n" + ($list -join "`n")))) { Log '  Видалення вбудованих програм скасовано.' 'DarkYellow'; return }
             foreach ($p in $prov) {
+                Log "  Прибираю з образу Windows: $($p.DisplayName)..."
                 try { Remove-AppxProvisionedPackage -Online -AllUsers -PackageName $p.PackageName -ErrorAction Stop | Out-Null }
                 catch { Log (Tr 'warnStep' "$($p.DisplayName): $($_.Exception.Message)") 'DarkYellow' }
             }
             foreach ($a in $found) {
+                Log "  Видаляю: $($a.Name)..."
                 try {
                     Remove-AppxPackage -Package $a.PackageFullName -AllUsers -ErrorAction Stop
                     # leftovers: the app's own data folder of the current user
@@ -273,16 +292,20 @@ $Blocks = @{
         Act $true {
             $letter = $env:SystemDrive.TrimEnd(':')
             $part = Get-Partition -DriveLetter $letter -ErrorAction Stop
-            $disk = Get-Disk -Number $part.DiskNumber -ErrorAction Stop
-            if ([string]$disk.MediaType -match 'SSD') {
+            # MediaType є лише у Get-PhysicalDisk; Get-Disk його не повертає
+            $disk = Get-PhysicalDisk -ErrorAction Stop | Where-Object { $_.DeviceId -eq [string]$part.DiskNumber } | Select-Object -First 1
+            $media = if ([string]$disk.MediaType -in 'SSD', 'HDD') { [string]$disk.MediaType } elseif ([string]$disk.BusType -eq 'NVMe') { 'SSD' } else { '' }
+            if ($media -eq 'SSD') {
                 Log "Оптимізація SSD $($env:SystemDrive): ReTrim..." 'Cyan'
-                Optimize-Volume -DriveLetter $letter -ReTrim -Verbose -ErrorAction Stop
-            } elseif ([string]$disk.MediaType -match 'HDD') {
+                Optimize-Volume -DriveLetter $letter -ReTrim -ErrorAction Stop
+            } elseif ($media -eq 'HDD') {
                 Log "Оптимізація HDD $($env:SystemDrive): дефрагментація..." 'Cyan'
-                Optimize-Volume -DriveLetter $letter -Defrag -Verbose -ErrorAction Stop
+                Optimize-Volume -DriveLetter $letter -Defrag -ErrorAction Stop
             } else {
-                Log "Тип носія не визначено ($($disk.MediaType)); операцію пропущено для безпеки." 'DarkYellow'
+                Log "Тип носія не визначено: Windows сама вибере безпечну оптимізацію для $($env:SystemDrive)..." 'Cyan'
+                Optimize-Volume -DriveLetter $letter -ErrorAction Stop
             }
+            Log '  Оптимізацію диска завершено.'
         }
     }
 
@@ -341,10 +364,10 @@ $Blocks = @{
     'POWERPLAN' = {
         $activeText = powercfg.exe /getactivescheme 2>$null | Out-String
         $activeGuid = if ($activeText -match '([0-9a-fA-F-]{36})') { $Matches[1] } else { $null }
-        $plans = powercfg.exe /list 2>$null | Out-String
-        $targetGuid = $null
-        if ($plans -match '(?im)^.*([0-9a-fA-F-]{36}).*(Ultimate Performance|Максимальна продуктивність)') { $targetGuid = $Matches[1] }
-        elseif ($plans -match '(?im)^.*([0-9a-fA-F-]{36}).*(High performance|Висока продуктивність)') { $targetGuid = $Matches[1] }
+        $guids = @([regex]::Matches((powercfg.exe /list 2>$null | Out-String), '[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}') | ForEach-Object { $_.Value })
+        $planNames = @{}
+        foreach ($g in $guids) { $planNames[$g] = [string](Get-RegValue "HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes\$g" 'FriendlyName') }
+        $targetGuid = Find-PerformancePlan $guids $planNames
         if (-not $targetGuid) { if ($script:Scan) { $script:Pending++; return }; Log 'План високої продуктивності не знайдено; нічого не змінено.' 'DarkYellow' }
         elseif ($activeGuid -and $activeGuid -ieq $targetGuid) { if (-not $script:Scan) { Log 'Вже активний план високої продуктивності.' 'DarkGray' } }
         else {
@@ -367,8 +390,6 @@ $Blocks = @{
     'CLEANPLUS' = {
         Act $true {
             $targets = @(
-                (Join-Path $env:LOCALAPPDATA 'Temp'),
-                (Join-Path $env:WINDIR 'Temp'),
                 (Join-Path $env:LOCALAPPDATA 'D3DSCache')
             ) | Select-Object -Unique
             foreach ($folder in $targets) {
@@ -388,7 +409,7 @@ $Blocks = @{
                     Log ("Не вдалося очистити кеш Delivery Optimization: {0}" -f $_.Exception.Message) 'DarkYellow'
                 }
             }
-            Log 'Кеш шейдерів буде створено повторно під час наступного запуску ігор; перший запуск може бути довшим.' 'DarkYellow'
+            Log 'Кеш шейдерів буде створено повторно під час наступного запуску ігор; перший запуск може бути довшим.' 'Gray'
             Log 'Файли, які використовуються системою або програмами, пропущено.' 'Green'
         }
     }

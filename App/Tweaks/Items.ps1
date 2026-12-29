@@ -27,7 +27,7 @@ $Items = @(
     },
     @{
         K='CLEAN'; D=0; Ask=$false; RecType='maybe'
-        Desc='Що робить: очищає тимчасові файли з %TEMP% та C:\Windows\Temp і скидає кеш DNS (ipconfig /flushdns).'
+        Desc='Що робить: очищає тимчасові файли з %TEMP% та C:\Windows\Temp. Кеш DNS не чіпає: для нього є окремий пункт «Очистити кеш DNS».'
         Rec='Рекомендація: За потреби. Видалені файли не відновлюються.'
     },
     @{
@@ -193,7 +193,7 @@ $Items = @(
     @{
         K='APPS'; D=0; Ask=$false; RecType='maybe'
         Desc='Що робить: видаляє Clipchamp, News, Weather, Bing Search, Solitaire, Feedback Hub, Get Help, Get Started, Dev Home, Cortana, Copilot, Office Hub, To Do, Power Automate, Teams, новий Outlook, Quick Assist, Family, People, Films & TV, Maps, Mixed Reality та їхні дані.'
-        Rec='Рекомендація: Перегляньте список. Перед видаленням у консолі буде запит.'
+        Rec='Рекомендація: Перегляньте список. Перед застосуванням з''явиться вікно, де можна вибрати, які саме програми видалити.'
     },
     @{
         K='SYSREPAIR'; D=0; Ask=$true; RecType='maybe'
@@ -237,7 +237,7 @@ $Items = @(
     }
     ,@{
         K='CLEANPLUS'; D=0; Ask=$true; RecType='maybe'
-        Desc='Що робить: очищає тимчасові файли користувача й Windows, кеш Direct3D шейдерів та кеш Delivery Optimization. Файли, які зайняті системою, пропускаються.'
+        Desc='Що робить: очищає кеш Direct3D шейдерів та кеш Delivery Optimization. Файли, які зайняті системою, пропускаються.'
         Rec='Рекомендація: Запускайте за потреби, коли потрібно звільнити місце. Кеш шейдерів буде створено повторно, тому після очищення перший запуск окремих ігор може бути довшим. Операція не має повного відкату.'
     }
 )

@@ -4,28 +4,41 @@ function Invoke-Job([string]$File) {
     $script:Ctl = $File
     # смуги прогресу командлетів засмічують stderr прихованого процесу
     $global:ProgressPreference = 'SilentlyContinue'
-    Add-Type -AssemblyName PresentationFramework, Microsoft.VisualBasic
-    # консоль прихована, тому всі запитання показуємо вікнами
-    # невидиме вікно поверх усіх: без власника запит із прихованого процесу не видно
-    function New-TopOwner {
-        $o = New-Object Windows.Window -Property @{ Width = 1; Height = 1; Left = -10000; Top = -10000; WindowStyle = 'None'; ShowInTaskbar = $false; Topmost = $false }
-        $o.Show(); [void]$o.Activate()
-        return $o
+    # Процес прихований, тому власних вікон не показує: їх не видно, і завдання
+    # зависало б на невидимому запиті. Усі запитання показує головне вікно ApexTune,
+    # а відповідь повертається файлом поруч із файлом завдання.
+    function Show-Msg {
+        param([string]$Text, [string]$Title = 'ApexTune', [string]$Buttons = 'OK', [string]$Icon = 'Information')
+        $refuse = if ($Buttons -eq 'OK') { 'OK' } else { 'No' }
+        if (Test-Path -LiteralPath "$File.cancel") { return $refuse }
+        $id = [guid]::NewGuid().ToString('N')
+        $response = "$File.$id.response"
+        $json = @{ Text = $Text; Title = $Title; Buttons = $Buttons; Icon = $Icon } | ConvertTo-Json -Compress
+        $data = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($json))
+        [Console]::Out.WriteLine("##Q|ASK|$id|$data"); [Console]::Out.Flush()
+        while (-not (Test-Path -LiteralPath $response)) {
+            if (Test-Path -LiteralPath "$File.cancel") { return $refuse }
+            # головне вікно закрилося аварійно: відповіді вже не буде
+            if ($job.GuiPid -and -not (Get-Process -Id $job.GuiPid -ErrorAction SilentlyContinue)) { return $refuse }
+            Start-Sleep -Milliseconds 200
+        }
+        $answer = ([string](Get-Content -LiteralPath $response -Raw -ErrorAction SilentlyContinue)).Trim()
+        Remove-Item -LiteralPath $response -Force -ErrorAction SilentlyContinue
+        if ($answer) { return $answer }
+        return $refuse
     }
-    function Show-Top([string]$Text, [string]$Buttons = 'OK') { Show-Msg $Text 'ApexTune' $Buttons 'Question' }
-    function Read-Host([string]$Prompt) {
-        if ($Prompt -match 'атисніть|Press') { [void](Show-Top $Prompt); return '' }
-        $null = (New-TopOwner).Close()
-        if ($Prompt -match 'Ваш вибір') { return [Microsoft.VisualBasic.Interaction]::InputBox("$Prompt (номер зі списку у вікні прогресу)", 'ApexTune') }
-        $a = [Microsoft.VisualBasic.Interaction]::InputBox($Prompt, 'ApexTune', '1')
-        if (-not $a) { throw 'Скасовано користувачем' }
-        return $a
-    }
-    function Ask-YN([string]$Text) { (Show-Top $Text 'YesNo') -eq 'Yes' }
+    function Ask-YN([string]$Text) { (Show-Msg $Text 'ApexTune' 'YesNo' 'Question') -eq 'Yes' }
+    # консолі немає, тому текстовий запит тут завис би назавжди
+    function Read-Host([string]$Prompt) { throw "Фонове завдання не може поставити текстовий запит: $Prompt" }
     function Clear-Host { }
     switch ($job.Action) {
         'setup'     { Invoke-Setup ([string[]]$job.Setup) }
         'install'   { Install-Apps ([string[]]$job.Install) }
+        'update'    { Install-Apps ([string[]]$job.Install) -Update }
+        'updateall' { Update-AllApps }
+        'appstatus' {
+            Get-AppStatus | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath "$File.json" -Encoding UTF8
+        }
         'uninstall' {
             if (-not (Wait-JobControl)) { return }
             $label = "Видалення: $($job.Uninstall.DisplayName)"
@@ -37,9 +50,15 @@ function Invoke-Job([string]$File) {
         'revert'    { Invoke-Revert ([string[]]$job.Revert) }
         'apply' {
             $script:GuiSel = @($job.Sel | Where-Object { $_ })
+            $script:AppsPick = @($job.Apps | Where-Object { $_ })
+            $script:IsRetry = [bool]$job.Retry
             if ($job.Revert) { Invoke-Revert ([string[]]$job.Revert) }
             if ($script:GuiSel) { Invoke-Optimize }
         }
+    }
+    if ($script:Results) {
+        $json = ConvertTo-Json -InputObject @($script:Results) -Compress
+        [Console]::Out.WriteLine("##R|$([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($json)))"); [Console]::Out.Flush()
     }
 }
 
