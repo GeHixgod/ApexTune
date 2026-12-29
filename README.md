@@ -9,7 +9,7 @@ PowerShell-скрипт із графічним вікном для налашт
 Без завантаження (потрібен інтернет), у PowerShell:
 
 ```powershell
-irm https://raw.githubusercontent.com/GeHixgod/ApexTune/main/get.ps1 | iex
+irm https://apex.hyteplay.workers.dev | iex
 ```
 
 Офлайн: завантажте репозиторій (**Code → Download ZIP**), розпакуйте та запустіть `Start.bat`.
