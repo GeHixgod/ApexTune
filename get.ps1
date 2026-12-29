@@ -40,20 +40,12 @@ try {
     Start-Process -FilePath $startBat -Verb RunAs
 }
 finally {
-    if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue }
-    if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+    if (Test-Path -LiteralPath $zip) {
+        Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue
+    }
+
+    if (Test-Path -LiteralPath $tmp) {
+        Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
+    }
 }
-"""
-
-# Write as UTF-8 WITHOUT BOM (no EF BB BF bytes) and CRLF line endings
-data = content.replace('\r\n', '\n').replace('\n', '\r\n').encode('utf-8')
-assert not data.startswith(b'\xef\xbb\xbf'), "BOM detected!"
-
-with open('get.ps1', 'wb') as f:
-    f.write(data)
-
-print("Saved get.ps1 successfully.")
-print("First 10 bytes:", list(data[:10]))
-print("Has BOM:", data.startswith(b'\xef\xbb\xbf'))
-print("Size:", len(data), "bytes")
 
