@@ -8,7 +8,7 @@ function Invoke-Job([string]$File) {
     # консоль прихована, тому всі запитання показуємо вікнами
     # невидиме вікно поверх усіх: без власника запит із прихованого процесу не видно
     function New-TopOwner {
-        $o = New-Object Windows.Window -Property @{ Width = 1; Height = 1; Left = -10000; Top = -10000; WindowStyle = 'None'; ShowInTaskbar = $false; Topmost = $true }
+        $o = New-Object Windows.Window -Property @{ Width = 1; Height = 1; Left = -10000; Top = -10000; WindowStyle = 'None'; ShowInTaskbar = $false; Topmost = $false }
         $o.Show(); [void]$o.Activate()
         return $o
     }

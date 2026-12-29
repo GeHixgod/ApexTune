@@ -74,6 +74,23 @@ function Select-Vendor([string]$What, [string[]]$Options) {
     if ($c -match '^\d$' -and [int]$c -ge 1 -and [int]$c -le $Options.Count) { return $Options[[int]$c - 1] }
 }
 
+function Request-GpuVendor {
+    # Фоновий процес просить головний GUI показати власне вікно вибору.
+    # Відповідь передається через файл поруч із керуючим XML-файлом завдання.
+    $requestId = [guid]::NewGuid().ToString('N')
+    $responsePath = "$($script:Ctl).gpu.response"
+    Remove-Item -LiteralPath $responsePath -Force -ErrorAction SilentlyContinue
+    [Console]::Out.WriteLine("##Q|GPU|$requestId"); [Console]::Out.Flush()
+    while (-not (Test-Path -LiteralPath $responsePath)) {
+        if (Test-Path -LiteralPath "$($script:Ctl).cancel") { return $null }
+        Start-Sleep -Milliseconds 200
+    }
+    $vendor = (Get-Content -LiteralPath $responsePath -Raw -ErrorAction SilentlyContinue).Trim()
+    Remove-Item -LiteralPath $responsePath -Force -ErrorAction SilentlyContinue
+    if ($vendor -in @('NVIDIA','AMD','Intel')) { return $vendor }
+    return $null
+}
+
 function Get-SetupFiles($Step) {
     $dir = Join-Path $SetupDir $Step.Dir
     if (-not (Test-Path -LiteralPath $dir)) { return }
@@ -141,7 +158,7 @@ function Invoke-SetupStep($Step) {
         }
         'GPU' {
             $gpus = @($hw.Gpu)
-            if (-not $gpus) { $gpus = @(Select-Vendor 'відеокарту' 'NVIDIA', 'AMD', 'Intel' | Where-Object { $_ }) }
+            if (-not $gpus) { $selectedGpu = Request-GpuVendor; if ($selectedGpu) { $gpus = @($selectedGpu) } else { Log '    Вибір виробника відеокарти скасовано. Крок пропущено.' 'DarkYellow'; return } }
             $mark = @{ NVIDIA = 'nvcleanstall|nvidia|desktop-win|notebook-win'; AMD = 'amd|adrenalin|radeon'; Intel = 'intel|gfx_win' }
             foreach ($g in $gpus) {
                 # integrated graphics next to a discrete card: its driver is optional

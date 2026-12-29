@@ -4,8 +4,8 @@ function global:Show-Msg {
     Add-Type -AssemblyName PresentationFramework
     [xml]$x = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        WindowStyle="None" AllowsTransparency="True" Background="Transparent" ShowInTaskbar="False" Topmost="True"
-        Width="460" SizeToContent="Height" WindowStartupLocation="CenterScreen" FontFamily="Segoe UI" Foreground="#F3F3F4">
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent" ShowInTaskbar="False" Topmost="False"
+        Width="460" SizeToContent="Height" WindowStartupLocation="CenterOwner" FontFamily="Segoe UI" Foreground="#F3F3F4">
   <Window.Resources>
     <Style TargetType="Button">
       <Setter Property="Foreground" Value="#F3F3F4"/><Setter Property="Background" Value="#35353A"/>
@@ -44,8 +44,12 @@ function global:Show-Msg {
     $w.FindName('Head').Text = $Title
     $w.FindName('Body').Text = $Text
     $w.Title = $Title
+    # Діалог належить головному вікну ApexTune: не залишається поверх інших програм після Alt+Tab.
+    if ($global:ApexTuneMainWindow -and $global:ApexTuneMainWindow.IsVisible) {
+        try { $w.Owner = $global:ApexTuneMainWindow; $w.WindowStartupLocation = 'CenterOwner' } catch { $w.WindowStartupLocation = 'CenterScreen' }
+    } else { $w.WindowStartupLocation = 'CenterScreen' }
     $list = @()
-    if ($Buttons -eq 'YesNo') { $list += , @('No', 'Ні'); $list += , @('Yes', 'Так') } else { $list += , @('OK', 'Гаразд') }
+    if ($Buttons -eq 'YesNo') { $list += , @('Yes', 'Так'); $list += , @('No', 'Ні') } else { $list += , @('OK', 'Гаразд') }
     foreach ($pair in $list) {
         $b = New-Object Windows.Controls.Button
         $b.Content = $pair[1]; $b.Tag = $pair[0]

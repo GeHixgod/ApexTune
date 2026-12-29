@@ -92,6 +92,38 @@ function Show-Gui {
         </ControlTemplate>
       </Setter.Value></Setter>
     </Style>
+    <Style TargetType="Expander">
+      <Setter Property="Foreground" Value="#F3F3F4"/><Setter Property="Margin" Value="0,0,0,6"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="Expander">
+          <Border Background="#222225" BorderBrush="#323237" BorderThickness="1" CornerRadius="8">
+            <StackPanel>
+              <ToggleButton x:Name="head" Cursor="Hand" IsChecked="{Binding IsExpanded, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}" Content="{TemplateBinding Header}">
+                <ToggleButton.Template>
+                  <ControlTemplate TargetType="ToggleButton">
+                    <Border x:Name="bar" Background="Transparent" CornerRadius="8" Padding="16,12">
+                      <StackPanel Orientation="Horizontal">
+                        <TextBlock x:Name="arrow" Text="&#9656;" Width="22" Foreground="#4CC38A" FontSize="14"/>
+                        <TextBlock Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}" Foreground="#F3F3F4" FontSize="15" FontWeight="SemiBold"/>
+                      </StackPanel>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                      <Trigger Property="IsChecked" Value="True"><Setter TargetName="arrow" Property="Text" Value="&#9662;"/></Trigger>
+                      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bar" Property="Background" Value="#2A2A2E"/></Trigger>
+                      <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="bar" Property="Background" Value="#2A2A2E"/></Trigger>
+                    </ControlTemplate.Triggers>
+                  </ControlTemplate>
+                </ToggleButton.Template>
+              </ToggleButton>
+              <Border x:Name="body" Padding="16,6,16,14" Visibility="Collapsed"><ContentPresenter/></Border>
+            </StackPanel>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsExpanded" Value="True"><Setter TargetName="body" Property="Visibility" Value="Visible"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
   </Window.Resources>
 
   <Grid>
@@ -128,6 +160,8 @@ function Show-Gui {
     <DockPanel Grid.Row="1" Margin="28,14,16,0">
       <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10" MinHeight="38">
         <Button x:Name="BtnApply" DockPanel.Dock="Right" Background="#4CC38A" Foreground="#0C1F15" FontWeight="SemiBold" Padding="22,8" Margin="0"/>
+        <Button x:Name="BtnInstall" DockPanel.Dock="Right" Visibility="Collapsed" Background="#4CC38A" Foreground="#0C1F15" FontWeight="SemiBold" Padding="22,8" Margin="0"/>
+        <Button x:Name="BtnAppsClear" DockPanel.Dock="Right" Visibility="Collapsed" Content="Зняти вибір" Margin="0,0,10,0"/>
         <TextBlock x:Name="Warn" DockPanel.Dock="Right" Foreground="#E5B567" FontSize="13" VerticalAlignment="Center" Margin="0,0,14,0"/>
         <TextBlock x:Name="PageTitle" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center"/>
       </DockPanel>
@@ -148,19 +182,27 @@ function Show-Gui {
       </WrapPanel>
       <StackPanel x:Name="SubTabs" DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,4"/>
       <ScrollViewer x:Name="Scroll" VerticalScrollBarVisibility="Auto">
-        <StackPanel MaxWidth="1000" Margin="0,0,10,12">
+        <StackPanel Margin="0,0,10,12">
           <StackPanel x:Name="UacPanel" Visibility="Collapsed" Margin="0,0,0,12"/>
           <StackPanel x:Name="SetupPanel" Visibility="Collapsed"/>
           <StackPanel x:Name="AppsPanel" Visibility="Collapsed"/>
           <StackPanel x:Name="RemovePanel" Visibility="Collapsed"/>
-          <StackPanel x:Name="SystemPanel" Visibility="Collapsed"/>
-          <StackPanel x:Name="ProfilesPanel" Visibility="Collapsed"/>
-          <StackPanel x:Name="SettingsPanel" Visibility="Collapsed">
+          <StackPanel x:Name="Hub" Visibility="Collapsed">
+            <Expander Header="Загальні" IsExpanded="True">
+              <StackPanel x:Name="SettingsPanel" Visibility="Collapsed">
             <TextBlock Text="Відкат змін" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,8"/>
             <TextBlock Text="Поверніть окремі параметри до попереднього стану або відкотіть цілу резервну копію." Foreground="#AEB9C8" FontSize="14" TextWrapping="Wrap" Margin="0,0,0,10"/>
             <Button x:Name="BtnUndo" Content="↶ Відкрити режим відкату" HorizontalAlignment="Left" Margin="0,0,0,24"/>
           </StackPanel>
-          <Grid x:Name="HistoryPanel" Visibility="Collapsed" Height="460">
+            </Expander>
+            <Expander Header="Мої профілі">
+              <StackPanel x:Name="ProfilesPanel" Visibility="Collapsed"/>
+            </Expander>
+            <Expander Header="Системна інформація">
+              <StackPanel x:Name="SystemPanel" Visibility="Collapsed"/>
+            </Expander>
+            <Expander Header="Історія">
+              <Grid x:Name="HistoryPanel" Visibility="Collapsed" Height="460">
             <Grid.ColumnDefinitions><ColumnDefinition Width="280"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
             <Border Background="#242427" CornerRadius="8" Padding="10" Margin="0,0,10,0">
               <DockPanel>
@@ -172,6 +214,8 @@ function Show-Gui {
               <TextBox x:Name="HistoryText" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" Background="Transparent" BorderThickness="0" Foreground="#C4C4CC" FontFamily="Consolas" FontSize="12"/>
             </Border>
           </Grid>
+            </Expander>
+          </StackPanel>
           <StackPanel x:Name="Sections"/>
           <TextBlock x:Name="Empty" Text="Нічого не знайдено" Foreground="#85858E" Visibility="Collapsed"/>
         </StackPanel>
@@ -203,9 +247,10 @@ function Show-Gui {
 '@
     $win = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $xaml))
     $win.Title = "ApexTune $AppVersion"
+    $global:ApexTuneMainWindow = $win
     $brush = New-Object Windows.Media.BrushConverter
     $ui = @{}
-    foreach ($n in 'Side', 'SubTabs', 'BtnMore', 'MorePopup', 'WinInfo', 'Nav', 'Hint', 'Search', 'BtnAuto', 'BtnHide', 'BtnCat', 'Toolbar', 'UacPanel', 'SetupPanel', 'AppsPanel', 'RemovePanel', 'SystemPanel', 'ProfilesPanel', 'SettingsPanel', 'BtnSaveProfile', 'BtnLoadProfile', 'BtnNone', 'PageTitle', 'Scroll', 'Sections', 'Empty', 'BtnUndo', 'BtnApply', 'Warn', 'RunPanel', 'RunPercent', 'RunStep', 'RunBar', 'RunBarLabel', 'RunStatus', 'RunConsole', 'RunPause', 'RunCancel', 'RunStats', 'RunLog', 'HistoryPanel', 'HistoryList', 'HistoryText', 'HistoryRefresh') {
+    foreach ($n in 'BtnInstall', 'BtnAppsClear', 'Side', 'SubTabs', 'BtnMore', 'MorePopup', 'WinInfo', 'Nav', 'Hint', 'Search', 'BtnAuto', 'BtnHide', 'BtnCat', 'Toolbar', 'Hub', 'UacPanel', 'SetupPanel', 'AppsPanel', 'RemovePanel', 'SystemPanel', 'ProfilesPanel', 'SettingsPanel', 'BtnSaveProfile', 'BtnLoadProfile', 'BtnNone', 'PageTitle', 'Scroll', 'Sections', 'Empty', 'BtnUndo', 'BtnApply', 'Warn', 'RunPanel', 'RunPercent', 'RunStep', 'RunBar', 'RunBarLabel', 'RunStatus', 'RunConsole', 'RunPause', 'RunCancel', 'RunStats', 'RunLog', 'HistoryPanel', 'HistoryList', 'HistoryText', 'HistoryRefresh') {
         $ui[$n] = $win.FindName($n)
     }
     
@@ -216,8 +261,8 @@ function Show-Gui {
         @{ T = 'Система'; I = 0xE771; K = 'VISUAL', 'STARTCLEAN', 'UI_ADS', 'UI_WIDGETS', 'UI_COPILOT', 'CTX', 'QL_ENDTASK', 'QL_NUMLOCK', 'XT_DELAY', 'XT_STICKY', 'XT_DRAG', 'XT_HOVER', 'EX_HIDDEN', 'EX_EXT', 'EX_THISPC', 'FOLDERS', 'RECENT', 'NOUPDATE', 'DRV', 'MAINT', 'DV_BITLOCKER', 'DV_WPBT', 'DV_META', 'DV_LONGPATH', 'COREISO', 'APPS', 'ONEDRIVE' },
         @{ T = 'Приватність'; I = 0xE72E; K = 'PR_ADID', 'PR_HISTORY', 'PR_RECALL', 'AI_CLICK', 'AI_NOTEPAD', 'AI_PAINT', 'AI_EDGE', 'STORESEARCH', 'PHONE', 'HD_RDP', 'HD_ASSIST', 'HD_SMB1', 'HD_FIREWALL', 'DELIVERY', 'DNSFLUSH', 'NETTEST' },
         @{ T = 'Обслуговування'; I = 0xE90F; K = 'CLEAN', 'CLEANPLUS', 'TRIM', 'RSTORAGE', 'FS', 'SYSREPAIR', 'PCREPORT', 'RP' },
-        @{ T = 'Програми'; I = 0xE896; K = @(); Page = 'apps'; Tabs = @(@('Встановлення', 'apps'), @('Видалення', 'remove')) },
-        @{ T = 'Налаштування'; I = 0xE713; K = @(); Page = 'settings'; Tabs = @(@('Загальні', 'settings'), @('Мої профілі', 'profiles'), @('Системна інформація', 'system'), @('Історія', 'history')) }
+        @{ T = 'Програми'; I = 0xE896; K = @(); Page = 'apps' },
+        @{ T = 'Налаштування'; I = 0xE713; K = @(); Page = 'settings' }
     )
     $allKeys = @($categories | ForEach-Object { $_.K })
 
@@ -468,6 +513,8 @@ function Show-Gui {
         $ui.UacPanel.Visibility = if (-not $q -and $script:GuiCat.T -eq 'Система') { 'Visible' } else { 'Collapsed' }
         $onSetup = (-not $q) -and [bool]$script:GuiCat.Setup
         $ui.SetupPanel.Visibility = if ($onSetup) { 'Visible' } else { 'Collapsed' }
+        $ui.BtnMore.Visibility = if ($script:GuiCat.Setup) { 'Collapsed' } else { 'Visible' }
+        if ($script:GuiCat.Setup) { $ui.MorePopup.IsOpen = $false }
         if ($onSetup) { $ui.Empty.Visibility = 'Collapsed' }
         foreach ($name in 'BtnHide', 'BtnCat', 'BtnAuto', 'BtnNone', 'BtnSaveProfile', 'BtnLoadProfile', 'BtnApply', 'Warn') {
             $ui[$name].Visibility = if ($onSetup) { 'Collapsed' } else { 'Visible' }
@@ -493,10 +540,11 @@ function Show-Gui {
         if ($q) { $page = '' }
         $ui.AppsPanel.Visibility = if ($page -eq 'apps') { 'Visible' } else { 'Collapsed' }
         $ui.RemovePanel.Visibility = if ($page -eq 'remove') { 'Visible' } else { 'Collapsed' }
-        $ui.SystemPanel.Visibility = if ($page -eq 'system') { 'Visible' } else { 'Collapsed' }
-        $ui.ProfilesPanel.Visibility = if ($page -eq 'profiles') { 'Visible' } else { 'Collapsed' }
+        $ui.Hub.Visibility = if ($page -eq 'settings') { 'Visible' } else { 'Collapsed' }
+        $ui.SystemPanel.Visibility = if ($page -eq 'settings') { 'Visible' } else { 'Collapsed' }
+        $ui.ProfilesPanel.Visibility = if ($page -eq 'settings') { 'Visible' } else { 'Collapsed' }
         $ui.SettingsPanel.Visibility = if ($page -eq 'settings') { 'Visible' } else { 'Collapsed' }
-        $ui.HistoryPanel.Visibility = if ($page -eq 'history') { 'Visible' } else { 'Collapsed' }
+        $ui.HistoryPanel.Visibility = if ($page -eq 'settings') { 'Visible' } else { 'Collapsed' }
         if ($page -in 'system','profiles','settings' -and -not $script:UtilityPagesReady) {
             $script:UtilityPagesReady = $true
             $addInfo = { param($panel,$heading,$body)
@@ -530,7 +578,7 @@ function Show-Gui {
             & $addInfo $ui.SettingsPanel "ApexTune $AppVersion · by GeHi" 'Поточна збірка використовує тему Dark Premium зі смарагдовим акцентом. Окремі теми та анімації не вмикаються, щоб не створювати неперевірені режими відображення.'
             $openLogs = New-Object Windows.Controls.Button; $openLogs.Content = 'Відкрити папку журналів'; $openLogs.HorizontalAlignment = 'Left'; $openLogs.Add_Click({ if (Test-Path $LogDir) { Start-Process explorer.exe -ArgumentList @($LogDir) } }); [void]$ui.SettingsPanel.Children.Add($openLogs)
         }
-        if ($page -eq 'history' -and -not $script:HistoryReady) {
+        if ($page -eq 'settings' -and -not $script:HistoryReady) {
             $script:HistoryReady = $true
             $historyLoad = {
                 $ui.HistoryList.Items.Clear()
@@ -561,6 +609,8 @@ function Show-Gui {
         $ui.Toolbar.Visibility = if ($page) { 'Collapsed' } else { 'Visible' }
         if ($page) { $ui.Empty.Visibility = 'Collapsed' }
         foreach ($name in 'BtnApply', 'Warn') { if ($page -and -not $script:GuiCat.K.Count) { $ui[$name].Visibility = 'Collapsed' } }
+        # кнопки встановлення програм закріплені в нижній панелі
+        foreach ($name in 'BtnInstall', 'BtnAppsClear') { $win.FindName($name).Visibility = if ($page -eq 'apps') { 'Visible' } else { 'Collapsed' } }
         & $showSections
         $ui.Scroll.ScrollToTop()
     }
@@ -654,7 +704,7 @@ function Show-Gui {
         $ui.RunStep.Text = 'Запуск завдання...'; $ui.RunStatus.Text = 'Працює у фоновому процесі'; $ui.RunConsole.Document.Blocks.Clear(); & $appendConsole '> Запуск фонового процесу...' 'info'
         $ui.RunPause.Content = 'Пауза'; $ui.RunPause.IsEnabled = $true
         $ui.RunCancel.IsEnabled = $true; $ui.RunCancel.Content = 'Скасувати'
-        foreach ($name in 'BtnAuto','BtnCat','BtnNone','BtnSaveProfile','BtnLoadProfile','BtnApply','BtnUndo','BtnHide','Search') { $ui[$name].IsEnabled = $false }
+        foreach ($name in 'BtnAuto','BtnCat','BtnNone','BtnSaveProfile','BtnLoadProfile','BtnApply','BtnUndo','BtnHide','Search','BtnInstall','BtnAppsClear') { $ui[$name].IsEnabled = $false }
         $args = "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $Root 'ApexTune.ps1')`" -JobFile `"$file`""
         try {
             $runState.Process = Start-Process powershell.exe -PassThru -WindowStyle Hidden -RedirectStandardOutput $out -RedirectStandardError "$file.err" -ArgumentList $args -ErrorAction Stop
@@ -664,7 +714,7 @@ function Show-Gui {
             $runState.Done = $true
             $ui.RunStatus.Text = 'Не вдалося запустити фонове завдання'
             & $appendConsole $_.Exception.Message 'error'
-            foreach ($name in 'BtnAuto','BtnCat','BtnNone','BtnSaveProfile','BtnLoadProfile','BtnApply','BtnUndo','BtnHide','Search') { $ui[$name].IsEnabled = $true }
+            foreach ($name in 'BtnAuto','BtnCat','BtnNone','BtnSaveProfile','BtnLoadProfile','BtnApply','BtnUndo','BtnHide','Search','BtnInstall','BtnAppsClear') { $ui[$name].IsEnabled = $true }
             $ui.RunCancel.IsEnabled = $true; $ui.RunCancel.Content = 'Приховати'
         }
     }
@@ -691,7 +741,38 @@ function Show-Gui {
             $lines = $chunk -split "`n"; $runState.Rest = $lines[-1]
             foreach ($line in @($lines | Select-Object -First ($lines.Count - 1))) {
                 $line = $line.TrimEnd()
-                if ($line -match '^##P\|(\d+)\|(\d+)\|(RUN|DONE)\|(.*)$') {
+                if ($line -match '^##Q\|GPU\|([A-Za-z0-9_-]+)$') {
+                    $requestId = $Matches[1]
+                    $choice = $null
+                    [xml]$choiceXaml = @'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="ApexTune — вибір відеокарти" Width="440" SizeToContent="Height" ResizeMode="NoResize" WindowStartupLocation="CenterOwner" ShowInTaskbar="False" Background="#202027" Foreground="#F3F3F4" FontFamily="Segoe UI">
+  <Border Padding="22" BorderBrush="#45454C" BorderThickness="1" CornerRadius="10">
+    <StackPanel>
+      <TextBlock Text="Не вдалося визначити виробника відеокарти." FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,8"/>
+      <TextBlock Text="Оберіть виробника вашої відеокарти:" Foreground="#C9C9D0" Margin="0,0,0,18"/>
+      <UniformGrid Columns="3">
+        <Button x:Name="NVIDIA" Content="NVIDIA" Tag="NVIDIA" Margin="0,0,8,0" Padding="12,9" Background="#35353A" Foreground="#F3F3F4"/>
+        <Button x:Name="AMD" Content="AMD" Tag="AMD" Margin="0,0,8,0" Padding="12,9" Background="#35353A" Foreground="#F3F3F4"/>
+        <Button x:Name="Intel" Content="Intel" Tag="Intel" Padding="12,9" Background="#35353A" Foreground="#F3F3F4"/>
+      </UniformGrid>
+      <Button x:Name="CancelChoice" Content="Скасувати" HorizontalAlignment="Right" Margin="0,16,0,0" Padding="14,7" Background="#303036" Foreground="#D6D6DC"/>
+    </StackPanel>
+  </Border>
+</Window>
+'@
+                    $choiceWindow = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $choiceXaml))
+                    $choiceWindow.Owner = $win
+                    foreach ($vendorName in 'NVIDIA','AMD','Intel') {
+                        $vendorButton = $choiceWindow.FindName($vendorName)
+                        $vendorButton.Add_Click({ $choiceWindow.Tag = [string]$this.Tag; $choiceWindow.Close() }.GetNewClosure())
+                    }
+                    $choiceWindow.Tag = ''
+                    $choiceWindow.FindName('CancelChoice').Add_Click({ $choiceWindow.Close() }.GetNewClosure())
+                    [void]$choiceWindow.ShowDialog()
+                    $choice = [string]$choiceWindow.Tag
+                    $responsePath = "$($runState.File).gpu.response"
+                    Set-Content -LiteralPath $responsePath -Value $choice -Encoding ASCII
+                } elseif ($line -match '^##P\|(\d+)\|(\d+)\|(RUN|DONE)\|(.*)$') {
                     $done = [int]$Matches[1]; $total = [int]$Matches[2]; $phase = $Matches[3]; $name = ($Matches[4] -replace '\s+', ' ').Trim()
                     if ($name.Length -gt 38) { $name = $name.Substring(0,35).TrimEnd() + '…' }
                     $pct = if ($total -gt 0) { [Math]::Min(100,[int][Math]::Floor(100*$done/$total)) } else { 0 }
@@ -740,7 +821,7 @@ function Show-Gui {
         $ui.RunBarLabel.Text = if ($realErr -gt 0) { 'Потрібна перевірка результату' } else { 'Виконання завершено' }
         $ui.RunPause.IsEnabled = $false; $ui.RunCancel.IsEnabled = $true; $ui.RunCancel.Content = 'Приховати'
         if ($realErr -gt 0 -or $err) { $ui.RunConsole.Visibility = 'Visible' }
-        foreach ($name in 'BtnAuto','BtnCat','BtnNone','BtnSaveProfile','BtnLoadProfile','BtnApply','BtnUndo','BtnHide','Search') { $ui[$name].IsEnabled = $true }
+        foreach ($name in 'BtnAuto','BtnCat','BtnNone','BtnSaveProfile','BtnLoadProfile','BtnApply','BtnUndo','BtnHide','Search','BtnInstall','BtnAppsClear') { $ui[$name].IsEnabled = $true }
         if ($runState.Action -eq 'apply') {
             foreach ($k in $boxes.Keys) {
                 if ($boxes[$k].IsChecked -and -not $applied[$k] -and (Test-Applied $k)) { $applied[$k] = $true }
@@ -820,8 +901,8 @@ function Show-Gui {
     & $refresh
 
     # перевірка стану по одному пункту після показу вікна, щоб воно не зависало
-    $locked = 'BtnAuto', 'BtnCat', 'BtnNone', 'BtnSaveProfile', 'BtnLoadProfile', 'BtnApply', 'BtnUndo'
-    foreach ($name in $locked) { $ui[$name].IsEnabled = $false }
+    $locked = 'BtnAuto', 'BtnCat', 'BtnNone', 'BtnSaveProfile', 'BtnLoadProfile', 'BtnApply', 'BtnUndo', 'BtnInstall', 'BtnAppsClear'
+    foreach ($name in $locked) { $b = $win.FindName($name); if ($b) { $b.IsEnabled = $false } }
     $queue = New-Object Collections.Queue
     foreach ($k in $allKeys) { $queue.Enqueue($k) }
     $scanner = New-Object Windows.Threading.DispatcherTimer
@@ -847,7 +928,7 @@ function Show-Gui {
             return
         }
         $scanner.Stop()
-        foreach ($name in $locked) { $ui[$name].IsEnabled = $true }
+        foreach ($name in $locked) { $b = $win.FindName($name); if ($b) { $b.IsEnabled = $true } }
         & $refresh
     })
     $win.Add_ContentRendered({ $scanner.Start() })
