@@ -113,12 +113,34 @@ function Act([bool]$Needed, [scriptblock]$Do) {
 function Begin-Group { $script:Skipped = 0 }
 function End-Group { if ($script:Skipped -gt 0) { Log (Tr 'skipInfo' $script:Skipped) 'DarkGray' } }
 
+# Кеш CIM для швидкого старту (без повторних повільних запитів)
+function Get-ComputerSystemCached {
+    if ($null -eq $script:ComputerSystemCache) {
+        $script:ComputerSystemCache = Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue
+    }
+    return $script:ComputerSystemCache
+}
+
+function Preload-FeatureStates([string[]]$Names) {
+    if (-not $script:FeatureStateCache) { $script:FeatureStateCache = @{} }
+    $missing = @($Names | Where-Object { $_ -and -not $script:FeatureStateCache.ContainsKey($_) })
+    if (-not $missing.Count) { return }
+    $filter = ($missing | ForEach-Object { "Name='$_'" }) -join ' OR '
+    foreach ($n in $missing) { $script:FeatureStateCache[$n] = 'NotPresent' }
+    foreach ($f in @(Get-CimInstance Win32_OptionalFeature -Filter $filter -ErrorAction SilentlyContinue)) {
+        if ($f.InstallState -eq 1) { $script:FeatureStateCache[$f.Name] = 'Enabled' }
+        elseif ($f.InstallState -eq 2) { $script:FeatureStateCache[$f.Name] = 'Disabled' }
+    }
+}
+
 # CIM набагато швидший за Get-WindowsOptionalFeature (DISM)
 function Get-FeatureState([string]$Name) {
+    if (-not $script:FeatureStateCache) { $script:FeatureStateCache = @{} }
+    if ($script:FeatureStateCache.ContainsKey($Name)) { return $script:FeatureStateCache[$Name] }
     $f = Get-CimInstance Win32_OptionalFeature -Filter "Name='$Name'" -ErrorAction SilentlyContinue
-    if ($f.InstallState -eq 1) { return 'Enabled' }
-    if ($f.InstallState -eq 2) { return 'Disabled' }
-    return 'NotPresent'
+    $state = if ($f.InstallState -eq 1) { 'Enabled' } elseif ($f.InstallState -eq 2) { 'Disabled' } else { 'NotPresent' }
+    $script:FeatureStateCache[$Name] = $state
+    return $state
 }
 
 function Get-RecallState { Get-FeatureState 'Recall' }

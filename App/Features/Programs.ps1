@@ -1,4 +1,4 @@
-﻿# ApexTune 2026.12.1: вкладки «Програми» та «Видалення»
+﻿# ApexTune 2026.12.2: вкладки «Програми» та «Видалення»
 $script:AppList = @(Import-Csv -LiteralPath (Join-Path $Root 'App\Catalog\apps.csv') -Encoding UTF8)
 
 # Значок 28x28; поки картинки немає, видно першу літеру
@@ -219,7 +219,7 @@ function Initialize-AppPages($Window, $AppsPanel, $RemovePanel) {
             [void]$info.Children.Add($name)
             if ($open) {
                 $badge = New-Object Windows.Controls.Border
-                $badge.Background = '#173324'; $badge.CornerRadius = '4'; $badge.Padding = '5,0'; $badge.HorizontalAlignment = 'Left'; $badge.Margin = '0,3,0,0'
+                $badge.Background = '#181818'; $badge.CornerRadius = '4'; $badge.Padding = '5,0'; $badge.HorizontalAlignment = 'Left'; $badge.Margin = '0,3,0,0'
                 $mark = New-Object Windows.Controls.TextBlock
                 $mark.Text = '</> Open Source'; $mark.FontSize = 10.5; $mark.Foreground = '#6EE7A0'
                 $badge.Child = $mark

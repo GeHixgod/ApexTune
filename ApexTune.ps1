@@ -1,6 +1,6 @@
 ﻿#Requires -Version 5.1
 # =====================================================================
-#  ApexTune 2026.12.1 - збалансована оптимізація Windows 11
+#  ApexTune 2026.12.2 - збалансована оптимізація Windows 11
 #  0.6: ігрові налаштування, керування автозавантаженням через Windows Settings, розширене очищення кешу.
 #  Одноразові інструменти обслуговування запускаються лише вручну та можуть не мати відкату.
 #  Графічне вікно: позначте потрібні твіки та натисніть «Застосувати» або «Відкат змін»
@@ -36,7 +36,7 @@ if (-not $JobFile) {
     }
 }
 
-$AppVersion = '2026.12.1'
+$AppVersion = '2026.12.2'
 $script:AutoResumeSetup = [bool]$AutoResume
 if ($AutoResume) {
     try { Unregister-ScheduledTask -TaskName 'ApexTune-ContinueSetup' -Confirm:$false -ErrorAction SilentlyContinue } catch {}

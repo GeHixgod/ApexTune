@@ -1,11 +1,11 @@
-# Онлайн-запуск ApexTune
+﻿# Онлайн-запуск ApexTune
 # irm https://raw.githubusercontent.com/GeHixgod/ApexTune/main/get.ps1 | iex
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 # Закріплено на реліз замість рухомої main. Змініть на свій тег.
 $Repo = 'GeHixgod/ApexTune'
-$Tag  = 'v2026.12.1'
+$Tag  = 'v2026.12.2'
 # SHA-256 збірки (опублікуйте .sha256 разом з тегом); порожньо = пропустити.
 $ExpectedSha256 = ''
 

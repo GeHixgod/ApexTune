@@ -4,12 +4,10 @@ function P($Parent, $Key, $Match, $Title, $Desc, $Rec, [scriptblock]$Do, $Type) 
     $script:Parts[$Key] = @{ Parent = $Parent; Match = $Match; Q = $Title; Desc = $Desc; Rec = "Рекомендація: $Rec"; Do = $Do; Type = $Type }
 }
 $adv = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
-$mem = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management'
 
 P ESPORTS ES_RESP 'SystemResponsiveness' 'Пріоритет для ігор (SystemResponsiveness)' 'Встановлює SystemResponsiveness = 0, зменшуючи резерв CPU для фонових мультимедійних задач.' 'За бажанням. Приріст не гарантований; можливі перебої звуку під навантаженням.' { Set-Reg 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile' 'SystemResponsiveness' 0 }
-P ESPORTS ES_MPO 'OverlayTestMode' 'Вимкнути MPO' 'Вимикає Multi-Plane Overlay.' 'Лише якщо є мерехтіння, чорні екрани чи ривки.' { Set-Reg 'HKLM:\SOFTWARE\Microsoft\Windows\Dwm' 'OverlayTestMode' 5 }
-P ESPORTS ES_PAGING 'DisablePagingExecutive' 'Тримати ядро в RAM' 'DisablePagingExecutive: не вивантажувати код ядра у файл підкачки. Діє лише при 16+ ГБ RAM.' 'За бажанням. Ефект зазвичай малий.' { if ((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory -ge 15.5GB) { Set-Reg $mem 'DisablePagingExecutive' 1 } }
-P ESPORTS ES_MEMCOMP 'mmagent' 'Вимкнути стиснення пам''яті' 'Вимикає стиснення RAM. Діє лише при 16+ ГБ RAM.' 'За бажанням. При важкому фоні пам''ять заповниться швидше.' { if ((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory -ge 15.5GB) { Act ([bool](Get-MMAgent).MemoryCompression) { Disable-MMAgent -MemoryCompression; Add-Undo 'action' 'mmagent_on' } } }
+P ESPORTS ES_MPO 'OverlayTestMode' 'Вимкнути MPO (діагностика)' 'Вимикає Multi-Plane Overlay. Обхідний шлях для мерехтіння, чорних екранів або ривків у деяких драйверах GPU; на Windows 11 24H2+ без потреби краще не вимикати.' 'Лише якщо є проблеми з відображенням.' { Set-Reg 'HKLM:\SOFTWARE\Microsoft\Windows\Dwm' 'OverlayTestMode' 5 }
+P ESPORTS ES_MEMCOMP 'mmagent' 'Вимкнути стиснення пам''яті' 'Вимикає стиснення RAM. Діє лише при 16+ ГБ RAM.' 'За бажанням. При важкому фоні пам''ять заповниться швидше.' { $cs = Get-ComputerSystemCached; if ($cs -and $cs.TotalPhysicalMemory -ge 15.5GB) { Act ([bool](Get-MMAgent).MemoryCompression) { Disable-MMAgent -MemoryCompression; Add-Undo 'action' 'mmagent_on' } } }
 
 P GAMES GM_MODE 'AutoGameModeEnabled' 'Увімкнути Game Mode' 'Віддає грі пріоритет над фоновими задачами.' 'Так.' {
     $v = Get-RegValue 'HKCU:\Software\Microsoft\GameBar' 'AutoGameModeEnabled'
@@ -23,7 +21,14 @@ P GAMES GM_HAGS 'HwSchMode' 'Увімкнути HAGS' 'Апаратне план
 P GAMES GM_WINDOW 'DirectXUser' 'Оптимізація віконних ігор' 'Сучасна модель показу кадрів для віконного режиму DirectX 10/11.' 'Так.' {
     $dx = 'HKCU:\Software\Microsoft\DirectX\UserGpuPreferences'
     $cur = [string](Get-RegValue $dx 'DirectXUserGlobalSettings')
-    if ($cur -notmatch 'SwapEffectUpgradeEnable=1;') { Set-Reg $dx 'DirectXUserGlobalSettings' (($cur -replace 'SwapEffectUpgradeEnable=\d;', '') + 'SwapEffectUpgradeEnable=1;') -Kind String } else { $script:Skipped++ }
+    $hasOn = ($cur -match '(?:^|;)SwapEffectUpgradeEnable=1(?:;|$)')
+    $hasOff = ($cur -match '(?:^|;)SwapEffectUpgradeEnable=0(?:;|$)')
+    $defaultOn = ($script:WinBuild -ge 26100 -and -not $hasOff)
+    if (-not ($hasOn -or $defaultOn)) {
+        $parts = @($cur -split ';' | Where-Object { $_ -and $_ -notmatch '^SwapEffectUpgradeEnable=' })
+        $parts += 'SwapEffectUpgradeEnable=1'
+        Set-Reg $dx 'DirectXUserGlobalSettings' (($parts -join ';') + ';') -Kind String
+    } else { $script:Skipped++ }
 }
 
 P HARD HD_RDP 'fDenyTS' 'Вимкнути віддалений робочий стіл' 'Забороняє вхідні RDP-підключення.' 'Так, якщо не підключаєтеся до цього ПК віддалено.' { Set-Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server' 'fDenyTSConnections' 1 }

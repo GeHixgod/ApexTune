@@ -1,4 +1,4 @@
-# 3. Драйвер чипсета
+﻿# 3. Драйвер чипсета
 
 Покладіть сюди інсталятор для свого процесора:
 - AMD: https://www.amd.com/en/support/download/drivers.html

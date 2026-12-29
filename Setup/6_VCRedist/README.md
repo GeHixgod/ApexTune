@@ -1,4 +1,4 @@
-# 6. Microsoft Visual C++ Redistributable
+﻿# 6. Microsoft Visual C++ Redistributable
 
 ApexTune автоматично перевіряє наявність runtime-компонентів і завантажує відсутні x86 та x64 пакети з офіційних серверів Microsoft. Завантажені інсталятори кешуються в `Setup/Downloads`, а перед запуском перевіряється цифровий підпис Microsoft.
 

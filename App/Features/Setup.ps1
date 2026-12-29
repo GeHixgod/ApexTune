@@ -5,17 +5,17 @@ function Get-HeaderInfo {
     $edition = switch ($id) { 'Professional' { 'Pro' } 'Core' { 'Home' } default { $id } }
     $last = Get-ChildItem -LiteralPath $SearchDirs -Directory -Filter 'Backup_*' -ErrorAction SilentlyContinue |
         Sort-Object Name -Descending | Select-Object -First 1
-    $backup = if ($last -and $last.Name -match '^Backup_(\d{4})(\d\d)(\d\d)_') {
-        "остання резервна копія: $($Matches[3]).$($Matches[2]).$($Matches[1])"
-    } else { 'резервних копій ще немає' }
-    return "$os $edition $($script:WinLabel)  ·  $backup"
+    if ($last -and $last.Name -match '^Backup_(\d{4})(\d\d)(\d\d)_') {
+        return "$os $edition $($script:WinLabel)  ·  остання резервна копія: $($Matches[3]).$($Matches[2]).$($Matches[1])"
+    }
+    return "$os $edition $($script:WinLabel)"
 }
 
 # Ноутбук чи стаціонарний ПК: тип системи та тип корпусу з BIOS.
 # Батарею не враховуємо, бо ДБЖ на стаціонарному ПК теж виглядає як батарея.
 function Test-Laptop {
     try {
-        if ((Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).PCSystemType -eq 2) { return $true }
+        $cs = Get-ComputerSystemCached; if ($cs -and $cs.PCSystemType -eq 2) { return $true }
     } catch { }
     try {
         $types = @((Get-CimInstance Win32_SystemEnclosure -ErrorAction Stop).ChassisTypes)
