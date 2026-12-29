@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+content = """$ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 # Закріплено на реліз замість рухомої main. Змініть на свій тег.
@@ -7,7 +7,7 @@ $Tag  = 'v2026.12.2'
 # SHA-256 збірки (опублікуйте .sha256 разом з тегом); порожньо = пропустити.
 $ExpectedSha256 = ''
 
-$dir  = 'C:\ApexTune'
+$dir  = 'C:\\ApexTune'
 $guid = [guid]::NewGuid().ToString('N')
 $zip  = Join-Path $env:TEMP "ApexTune_$guid.zip"
 $tmp  = Join-Path $env:TEMP "ApexTune_unzip_$guid"
@@ -43,3 +43,17 @@ finally {
     if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue }
     if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
 }
+"""
+
+# Write as UTF-8 WITHOUT BOM (no EF BB BF bytes) and CRLF line endings
+data = content.replace('\r\n', '\n').replace('\n', '\r\n').encode('utf-8')
+assert not data.startswith(b'\xef\xbb\xbf'), "BOM detected!"
+
+with open('get.ps1', 'wb') as f:
+    f.write(data)
+
+print("Saved get.ps1 successfully.")
+print("First 10 bytes:", list(data[:10]))
+print("Has BOM:", data.startswith(b'\xef\xbb\xbf'))
+print("Size:", len(data), "bytes")
+
