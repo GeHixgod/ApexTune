@@ -310,6 +310,14 @@ function Show-Gui {
     # cards
     $boxes = @{}
     $applied = @{}; $pills = @{}
+    # пункти, які на ноутбуці краще не застосовувати
+    $laptopNotes = @{
+        HIBER      = 'Не вимикайте гібернацію: без неї ноутбук не збереже роботу, коли сяде батарея.'
+        POWERPLAN  = 'Не рекомендовано: більше нагрівання, шуму та витрати батареї.'
+        QL_NUMLOCK = 'Без цифрового блока увімкнений NumLock може заважати набирати текст.'
+    }
+    $noteBlocks = @{}
+    $script:IsLaptop = $false
     $script:Revertable = @(Get-RevertableKeys)
     foreach ($key in $allKeys) {
         $item = $Items | Where-Object { $_.K -eq $key }
@@ -339,6 +347,13 @@ function Show-Gui {
         $desc = New-Text ($item.Desc -replace '^Що робить:\s*', '') '#9D9DA6' 12.5
         $desc.Margin = '0,3,0,0'
         [void]$panel.Children.Add($desc)
+        if ($laptopNotes.ContainsKey($key)) {
+            # прихований, доки не з'ясуємо, що це ноутбук
+            $note = New-Text "⚠ Це ноутбук. $($laptopNotes[$key])" '#F0C674' 12.5
+            $note.Margin = '0,5,0,0'; $note.Visibility = 'Collapsed'
+            [void]$panel.Children.Add($note)
+            $noteBlocks[$key] = $note
+        }
 
         $cb = New-Object Windows.Controls.CheckBox
         $cb.Content = $panel
@@ -456,9 +471,9 @@ function Show-Gui {
     $intro = New-Text "Для щойно встановленої Windows. Виконуйте згори донизу, після драйверів перезавантажте ПК.`nПапка з файлами: $SetupDir" '#A7AFBD' 14
     $intro.Margin = '0,0,0,14'
     [void]$ui.SetupPanel.Children.Add($intro)
-    # дані про залізо (WMI) читаємо вже після показу вікна
-    $hwText = New-Text 'Ваш ПК: визначаю…' '#6EE7A0' 14
-    $hwText.Margin = '0,0,0,14'
+    # з'являється лише після натискання «Почати перевірку»
+    $hwText = New-Text '' '#6EE7A0' 14
+    $hwText.Margin = '0,0,0,14'; $hwText.Visibility = 'Collapsed'
     [void]$ui.SetupPanel.Children.Add($hwText)
     $auditBtn = New-Object Windows.Controls.Button
     $auditBtn.Content = 'Почати перевірку'
@@ -494,9 +509,26 @@ function Show-Gui {
         [void]$statusPanel.Children.Add($card)
         $statusRows += @{ Mark=$mark; Detail=$detail; Label=$label; Link=$link }
     }
+    $stepMarks = @{}
+    $setStepState = {
+        param($key, $state)
+        $sign, $text, $color = switch ($state) {
+            'ok'      { '✓', 'Встановлено', '#55D68B' }
+            'partial' { '●', 'Встановлено частково або потребує уваги', '#F0A33A' }
+            'bad'     { '✕', 'Не встановлено або є помилка', '#F06B72' }
+            default   { '?', 'Не вдалося визначити', '#A78BFA' }
+        }
+        $m = $stepMarks[$key]
+        $m.Mark.Text = $sign; $m.Status.Text = $text
+        $m.Mark.Foreground = $brush.ConvertFromString($color); $m.Status.Foreground = $brush.ConvertFromString($color)
+    }
     $auditBtn.Add_Click({
         $auditBtn.IsEnabled = $false; $auditBtn.Content = 'Перевіряю компоненти та драйвери…'
         # даємо вікну перемалювати кнопку до того, як почнеться опитування системи
+        $win.Dispatcher.Invoke([Action]{}, [Windows.Threading.DispatcherPriority]::Render)
+        $cpuName = try { (Get-CimInstance Win32_Processor -ErrorAction Stop | Select-Object -First 1).Name.Trim() } catch { 'не визначено' }
+        $hwText.Text = "Процесор: $cpuName  ·  $(if ($script:IsLaptop) { 'ноутбук' } else { 'стаціонарний ПК' })"
+        $hwText.Visibility = 'Visible'
         $win.Dispatcher.Invoke([Action]{}, [Windows.Threading.DispatcherPriority]::Render)
         try {
             $details = @(Get-SetupAudit)
@@ -512,10 +544,14 @@ function Show-Gui {
                 $row.Link.Tag = $d.Url
                 $row.Link.Visibility = if ($d.Url) { 'Visible' } else { 'Collapsed' }
             }
+            # ті самі результати позначаємо в меню встановлення
+            $order = 'VCREDIST', 'DIRECTX', 'GPU', 'CHIPSET', 'LAN'
+            for ($i = 0; $i -lt $order.Count; $i++) { & $setStepState $order[$i] $details[$i].State }
             $installPanel.Visibility = 'Visible'
             $script:SetupAuditCompleted = $true
         } catch {
             $failure = $_.Exception.Message
+            foreach ($k in 'VCREDIST', 'DIRECTX', 'GPU', 'CHIPSET', 'LAN') { & $setStepState $k 'unknown' }
             for($i=0;$i -lt $statusRows.Count;$i++){
                 $statusRows[$i].Mark.Text='?'
                 $statusRows[$i].Mark.Foreground=$brush.ConvertFromString('#A78BFA')
@@ -536,8 +572,14 @@ function Show-Gui {
         $t = New-Text $step.T '#FFFFFF' 16; $t.FontWeight = 'SemiBold'
         $d = New-Text $step.D '#A7AFBD' 14; $d.Margin = '0,4,0,4'
         $state = if ($n) { New-Text "Файлів у папці: $n" '#6EE7A0' 13 } else { New-Text "Папка $($step.Dir) порожня" '#F0C674' 13 }
-        foreach ($el in $t, $d, $state) { [void]$txt.Children.Add($el) }
-        [void]$row.Children.Add($btn); [void]$row.Children.Add($txt)
+        $status = New-Text $(if ($step.K -eq 'REG') { 'Автоматично не перевіряється' } else { 'Ще не перевірено' }) '#89909C' 13
+        $status.FontWeight = 'SemiBold'
+        foreach ($el in $t, $d, $status, $state) { [void]$txt.Children.Add($el) }
+        $mark = New-Text $(if ($step.K -eq 'REG') { '—' } else { '○' }) '#89909C' 20
+        $mark.Width = 32; $mark.FontWeight = 'Bold'; $mark.VerticalAlignment = 'Center'
+        [Windows.Controls.DockPanel]::SetDock($mark, 'Left')
+        $stepMarks[$step.K] = @{ Mark = $mark; Status = $status }
+        [void]$row.Children.Add($btn); [void]$row.Children.Add($mark); [void]$row.Children.Add($txt)
         $card = New-Object Windows.Controls.Border
         $card.Background = $brush.ConvertFromString('#171A21'); $card.BorderBrush = $brush.ConvertFromString('#252A34')
         $card.BorderThickness = '1'; $card.CornerRadius = '14'; $card.Padding = '18,14'; $card.Margin = '0,0,0,10'
@@ -711,8 +753,8 @@ function Show-Gui {
     }
     $ui.BtnHide.Add_Click({ $script:HideDone = -not $script:HideDone; & $refresh; & $filter })
     $ui.Search.Add_TextChanged($filter)
-    $ui.BtnAuto.Add_Click({ foreach ($i in $Items) { if (-not $applied[$i.K]) { $boxes[$i.K].IsChecked = ($i.D -eq 1) } } })
-    $ui.BtnCat.Add_Click({ foreach ($key in $script:GuiCat.K) { if (-not $applied[$key] -and ($key -notlike 'ES_*' -or $script:GuiCat.T -ne 'Ігри')) { $boxes[$key].IsChecked = $true } } })
+    $ui.BtnAuto.Add_Click({ foreach ($i in $Items) { if (-not $applied[$i.K]) { $boxes[$i.K].IsChecked = ($i.D -eq 1) -and -not ($script:IsLaptop -and $laptopNotes.ContainsKey($i.K)) } } })
+    $ui.BtnCat.Add_Click({ foreach ($key in $script:GuiCat.K) { if (-not $applied[$key] -and ($key -notlike 'ES_*' -or $script:GuiCat.T -ne 'Ігри') -and -not ($script:IsLaptop -and $laptopNotes.ContainsKey($key))) { $boxes[$key].IsChecked = $true } } })
     $win.Add_KeyDown({ if ($_.Key -eq 'F' -and [Windows.Input.Keyboard]::Modifiers -eq 'Control') { $ui.Search.Focus() | Out-Null } })
     $ui.BtnMore.Add_Click({ $ui.MorePopup.IsOpen = -not $ui.MorePopup.IsOpen })
     $ui.BtnSaveProfile.Add_Click({ $ui.MorePopup.IsOpen = $false })
@@ -966,6 +1008,8 @@ function Show-Gui {
         if (-not $sel.Count -and -not $back.Count) { (Show-Msg ('Нічого не вибрано для застосування або відкату.') ('ApexTune') ('OK') ('Information')) | Out-Null; return }
         $msg = "Застосувати вибрані пункти: $($sel.Count). Відкотити: $($back.Count)."
         if ($ui.Warn.Text) { $msg += "`n`n$($ui.Warn.Text) (видалення програм/OneDrive або очищення файлів і кешу)." }
+        $risky = @($sel | Where-Object { $script:IsLaptop -and $laptopNotes.ContainsKey($_) })
+        if ($risky.Count) { $msg += "`n`n⚠ Це ноутбук. Серед вибраного є пункти, не бажані для нього:`n" + (@($risky | ForEach-Object { $k = $_; "• " + ($Items | Where-Object { $_.K -eq $k }).Q }) -join "`n") }
         if ((Show-Msg ($msg) ('ApexTune') ('YesNo') ('Question')) -eq 'Yes') { $script:GuiSel = $sel; $script:GuiRevert = $back; & $startEmbedded @{ Action = 'apply'; Sel = $sel; Revert = $back } }
     })
     if (-not $script:LastCat) { $script:LastCat = 'Ігри' }
@@ -983,10 +1027,11 @@ function Show-Gui {
     $scanner.Interval = [TimeSpan]::FromMilliseconds(15)
     $scanner.Add_Tick({
         if ($null -eq $ui.WinInfo.Tag) {
-            $ui.WinInfo.Tag = 1; $ui.WinInfo.Text = ((Get-SystemSummary) -replace '\s{2,}', ' ' -replace '\s*\|\s*', '  ·  ')
+            $ui.WinInfo.Tag = 1; $ui.WinInfo.Text = Get-HeaderInfo
             $script:RecallOn = ((Get-RecallState) -in 'Enabled', 'EnablePending')
-            $pc = Get-Hardware
-            $hwText.Text = "Ваш ПК: процесор $(if ($pc.Cpu) { $pc.Cpu } else { '?' }), відеокарта $(if ($pc.Gpu) { $pc.Gpu -join ' + ' } else { '?' }), плата $($pc.Board)"
+            # тихо визначаємо лише тип пристрою, щоб попередження діяли й без перевірки
+            $script:IsLaptop = Test-Laptop
+            if ($script:IsLaptop) { foreach ($n in $noteBlocks.Values) { $n.Visibility = 'Visible' } }
             return
         }
         if ($queue.Count) {
@@ -1046,6 +1091,18 @@ function Show-Gui {
     } catch { }
     Write-Host ('Вікно готове за {0:N1} с' -f $timer.Elapsed.TotalSeconds) -ForegroundColor DarkGray
     Add-Content -LiteralPath (Join-Path $LogDir 'startup.txt') -Value ('{0:yyyy-MM-dd HH:mm:ss}  вікно готове за {1:N1} с' -f (Get-Date), $timer.Elapsed.TotalSeconds) -Encoding UTF8 -ErrorAction SilentlyContinue
+    $win.Add_ContentRendered({
+        if ($script:AutoResumeSetup) {
+            $pending = @(Get-SetupResume)
+            if ($pending.Count -gt 0 -and $script:StartGuiJob) {
+                $ui.SetupPanel.Dispatcher.BeginInvoke([Action]{
+                    & $script:StartGuiJob @{ Action = 'setup'; Setup = $pending }
+                }, [Windows.Threading.DispatcherPriority]::Background) | Out-Null
+            } else {
+                [void](Show-Msg 'Не знайдено збережених кроків для автоматичного продовження. Можна продовжити встановлення вручну з меню.' 'ApexTune' 'OK' 'Information')
+            }
+        }
+    })
     [void]$win.ShowDialog()
     if ($runState.File) {
         $runFilePattern = '{0}*' -f [string]$runState.File

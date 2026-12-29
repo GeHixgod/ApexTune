@@ -1,16 +1,27 @@
-﻿function Get-SystemSummary {
-    if (-not $script:SummaryCache) { $script:SummaryCache = Read-SystemSummary }
-    return $script:SummaryCache
+﻿# Рядок біля назви: лише версія Windows і дата останньої резервної копії, без опитування заліза
+function Get-HeaderInfo {
+    $os = if ($script:WinBuild -ge 22000) { 'Windows 11' } else { 'Windows 10' }
+    $id = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction SilentlyContinue).EditionID
+    $edition = switch ($id) { 'Professional' { 'Pro' } 'Core' { 'Home' } default { $id } }
+    $last = Get-ChildItem -LiteralPath $SearchDirs -Directory -Filter 'Backup_*' -ErrorAction SilentlyContinue |
+        Sort-Object Name -Descending | Select-Object -First 1
+    $backup = if ($last -and $last.Name -match '^Backup_(\d{4})(\d\d)(\d\d)_') {
+        "остання резервна копія: $($Matches[3]).$($Matches[2]).$($Matches[1])"
+    } else { 'резервних копій ще немає' }
+    return "$os $edition $($script:WinLabel)  ·  $backup"
 }
 
-function Read-SystemSummary {
+# Ноутбук чи стаціонарний ПК: тип системи та тип корпусу з BIOS.
+# Батарею не враховуємо, бо ДБЖ на стаціонарному ПК теж виглядає як батарея.
+function Test-Laptop {
     try {
-        $cpu = (Get-CimInstance Win32_Processor -ErrorAction Stop | Select-Object -First 1).Name
-        $ram = [math]::Round((Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).TotalPhysicalMemory / 1GB)
-        $gpu = (Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Select-Object -First 1).Name
-        if ($gpu -and $gpu.Length -gt 42) { $gpu = $gpu.Substring(0,39) + '...' }
-        return ("{0} | RAM {1} ГБ | {2}" -f $cpu, $ram, $gpu)
-    } catch { return "Windows $($script:WinLabel)" }
+        if ((Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).PCSystemType -eq 2) { return $true }
+    } catch { }
+    try {
+        $types = @((Get-CimInstance Win32_SystemEnclosure -ErrorAction Stop).ChassisTypes)
+        if ($types | Where-Object { $_ -in 8, 9, 10, 11, 14, 30, 31, 32 }) { return $true }
+    } catch { }
+    return $false
 }
 
 # ---------------------------------------------------------------------
@@ -62,7 +73,7 @@ function Get-DriverStatus([string]$Kind, $Drivers, $ErrorIds) {
         'NVIDIA'                     { 'https://www.nvidia.com/Download/index.aspx'; break }
         'AMD|Advanced Micro|Radeon'  { 'https://www.amd.com/en/support/download/drivers.html'; break }
         'Intel'                      { 'https://www.intel.com/content/www/us/en/download-center/home.html'; break }
-        'Realtek'                    { 'https://www.realtek.com/'; break }
+        'Realtek'                    { 'https://www.realtek.com/Download/List?cate_id=584'; break }
         default                      { $null }
     }
 
@@ -428,13 +439,18 @@ function Invoke-SetupStep($Step) {
         'CHIPSET' {
             $cpu = $hw.Cpu
             if (-not $cpu) { $cpu = Select-Vendor 'процесор' 'AMD', 'Intel' }
-            if (-not $cpu) { return }
+            if (-not $cpu) { return $false }
             Log "    Процесор: $cpu"
             # skip an installer that is clearly for the other vendor
             $other = if ($cpu -eq 'AMD') { 'intel' } else { 'amd' }
             $fit = @($files | Where-Object Name -notmatch $other)
-            if ($fit) { foreach ($f in $fit) { Start-Installer $f.FullName } }
-            else { Open-Site $Sites["Chipset$cpu"] }
+            if ($fit) {
+                $results = @($fit | ForEach-Object { Start-Installer $_.FullName })
+                return ($results.Count -gt 0 -and @($results | Where-Object { $_ -eq $false }).Count -eq 0)
+            } else {
+                Open-Site $Sites["Chipset$cpu"]
+                return $false
+            }
         }
         'GPU' {
             $gpus = @($hw.Gpu)
@@ -454,20 +470,124 @@ function Invoke-SetupStep($Step) {
     }
 }
 
+# Продовження першого старту після перезавантаження.
+$script:SetupResumePath = Join-Path $DataDir 'SetupResume.json'
+
+$script:SetupResumeTaskName = 'ApexTune-ContinueSetup'
+
+function Register-SetupResumeStartup {
+    try {
+        $powerShell = Join-Path $PSHOME 'powershell.exe'
+        $scriptPath = Join-Path $Root 'ApexTune.ps1'
+        $action = New-ScheduledTaskAction -Execute $powerShell -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$scriptPath`" -AutoResume"
+        $trigger = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
+        $principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Highest
+        $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 2)
+        Register-ScheduledTask -TaskName $script:SetupResumeTaskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Description 'ApexTune: автоматичне продовження встановлення після перезавантаження' -Force -ErrorAction Stop | Out-Null
+        Log 'Автозапуск продовження зареєстровано у Планувальнику завдань.' 'Green'
+        return $true
+    } catch {
+        Log "Не вдалося зареєструвати автоматичне продовження: $($_.Exception.Message)" 'Red'
+        return $false
+    }
+}
+
+function Unregister-SetupResumeStartup {
+    try {
+        if (Get-ScheduledTask -TaskName $script:SetupResumeTaskName -ErrorAction SilentlyContinue) {
+            Unregister-ScheduledTask -TaskName $script:SetupResumeTaskName -Confirm:$false -ErrorAction Stop
+        }
+    } catch {
+        Log "Не вдалося видалити завдання автозапуску: $($_.Exception.Message)" 'DarkYellow'
+    }
+}
+
+function Save-SetupResume([string[]]$Keys) {
+    $remaining = @($Keys | Where-Object { $_ -and $_ -ne 'CHIPSET' } | Select-Object -Unique)
+    if (-not $remaining.Count) { return $false }
+    $payload = [ordered]@{
+        App = 'ApexTune'
+        Created = (Get-Date).ToString('o')
+        Root = $Root
+        Remaining = $remaining
+    }
+    $parent = Split-Path -Parent $script:SetupResumePath
+    $null = New-Item -ItemType Directory -Path $parent -Force
+    $payload | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $script:SetupResumePath -Encoding UTF8
+    return $true
+}
+
+function Get-SetupResume {
+    if (-not (Test-Path -LiteralPath $script:SetupResumePath)) { return $null }
+    try {
+        $data = Get-Content -LiteralPath $script:SetupResumePath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+        if ($data.App -ne 'ApexTune' -or -not $data.Remaining) { return $null }
+        return @($data.Remaining | Where-Object { $_ -in @($SetupSteps | ForEach-Object { $_.K }) })
+    } catch {
+        Log "Не вдалося прочитати контрольну точку продовження: $($_.Exception.Message)" 'DarkYellow'
+        return $null
+    }
+}
+
 function Invoke-Setup([string[]]$Keys) {
     $script:LogPath = Join-Path $LogDir "ApexTune_setup_$(Get-Date -Format 'yyyyMMdd_HHmmss').txt"
     $selected = @($SetupSteps | Where-Object { $_.K -in $Keys })
     $total = $selected.Count; $done = 0
-    foreach ($s in $selected) {
+    for ($i = 0; $i -lt $selected.Count; $i++) {
+        $s = $selected[$i]
         if (-not (Wait-JobControl)) { break }
         [Console]::Out.WriteLine("##P|$done|$total|RUN|$($s.T)"); [Console]::Out.Flush()
-        try { Invoke-SetupStep $s } catch { Log "    Помилка: $($_.Exception.Message)" 'Red' }
+        # Зберігаємо контрольну точку ДО запуску інсталятора: деякі пакети чипсета
+        # можуть самостійно ініціювати перезавантаження (код 1641).
+        $checkpointSaved = $false
+        if ($s.K -eq 'CHIPSET' -and $i -lt ($selected.Count - 1)) {
+            $remainingKeys = @($selected[($i + 1)..($selected.Count - 1)] | ForEach-Object { $_.K })
+            $checkpointSaved = Save-SetupResume $remainingKeys
+        }
+        try { $stepResult = Invoke-SetupStep $s } catch { $stepResult = $false; Log "    Помилка: $($_.Exception.Message)" 'Red' }
         $done++
         [Console]::Out.WriteLine("##P|$done|$total|DONE|$($s.T)"); [Console]::Out.Flush()
+
+        # Після встановлення чипсета зберігаємо решту вибраних кроків.
+        # Якщо користувач перезавантажить ПК пізніше, продовження буде доступне в меню.
+        if ($s.K -eq 'CHIPSET' -and $i -lt ($selected.Count - 1)) {
+            if ($checkpointSaved -and $stepResult -eq $true) {
+                $msg = "Драйвер чипсета оброблено. Для коректного застосування змін рекомендується перезавантажити ПК.`n`nПерезавантажити зараз?`n`nЯкщо вибрати «Ні», контрольна точка залишиться збереженою — після перезапуску відкрийте ApexTune і натисніть «Продовжити встановлення»."
+                if ((Show-Msg ($msg) ('ApexTune') ('YesNo') ('Question')) -eq 'Yes') {
+                    if (Register-SetupResumeStartup) {
+                        Log 'Користувач погодився на перезавантаження. ApexTune автоматично продовжить роботу після входу в Windows.' 'Yellow'
+                        Restart-Computer -Force
+                        return
+                    } else {
+                        [void](Show-Msg 'Не вдалося налаштувати автоматичний запуск. Перезавантаження скасовано, щоб не втратити продовження. Після усунення проблеми можна запустити ApexTune вручну.' 'ApexTune' 'OK' 'Warning')
+                        return
+                    }
+                } else {
+                    if (Register-SetupResumeStartup) {
+                        Log 'Перезавантаження відкладено. ApexTune автоматично відкриється під час наступного входу до Windows і продовжить встановлення.' 'Yellow'
+                        [void](Show-Msg 'Добре. ApexTune автоматично запуститься під час наступного входу до Windows та продовжить встановлення зі збереженого місця. Перезавантажте ПК, коли буде зручно.' 'ApexTune' 'OK' 'Information')
+                    } else {
+                        Log 'Не вдалося налаштувати автоматичний запуск. Контрольна точка збережена; продовження після наступного запуску Windows не гарантовано.' 'Red'
+                        [void](Show-Msg 'Не вдалося налаштувати автоматичний запуск ApexTune. Контрольна точка збережена, але після перезапуску програму доведеться відкрити вручну.' 'ApexTune' 'OK' 'Warning')
+                    }
+                    return
+                }
+            } elseif ($checkpointSaved) {
+                Remove-Item -LiteralPath $script:SetupResumePath -Force -ErrorAction SilentlyContinue
+                Log 'Контрольну точку прибрано: встановлення чипсета не підтверджено.' 'DarkYellow'
+            }
+        }
     }
 
     if (Test-Path -LiteralPath "$($script:Ctl).cancel") { return }
-    # once every step has been run, suggest moving on to the tweaks
+    # Видаляємо контрольну точку лише після завершення збереженого набору кроків.
+    if ($script:SetupResumePath -and (Test-Path -LiteralPath $script:SetupResumePath)) {
+        $savedKeys = @(Get-SetupResume)
+        if ($savedKeys.Count -and ((@($Keys) -join ',') -eq ($savedKeys -join ','))) {
+            try { Remove-Item -LiteralPath $script:SetupResumePath -Force -ErrorAction Stop } catch { Log "Не вдалося очистити контрольну точку: $($_.Exception.Message)" 'DarkYellow' }
+            Unregister-SetupResumeStartup
+        }
+    }
     $script:DoneSteps = @(@($script:DoneSteps) + $Keys | Where-Object { $_ } | Select-Object -Unique)
     if ($script:DoneSteps.Count -ge $SetupSteps.Count) {
         $msg = "Усі кроки першого старту запущено. Перевірте в консолі, чи не було помилок.`n`nРадимо перезавантажити ПК, а потім налаштувати Windows твіками ApexTune.`n`nПерейти до твиків зараз?"

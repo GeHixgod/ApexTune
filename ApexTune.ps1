@@ -9,7 +9,7 @@
 #     Set-ExecutionPolicy -Scope Process Bypass; .\ApexTune.ps1
 # =====================================================================
 
-param([string]$JobFile)
+param([string]$JobFile, [switch]$AutoResume)
 trap { Add-Type -AssemblyName PresentationFramework; [void][Windows.MessageBox]::Show("$_`n$($_.InvocationInfo.PositionMessage)", 'ApexTune'); break }
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 . (Join-Path $PSScriptRoot 'App\Core\Strings.ps1')
@@ -37,6 +37,10 @@ if (-not $JobFile) {
 }
 
 $AppVersion = '2026.12.1'
+$script:AutoResumeSetup = [bool]$AutoResume
+if ($AutoResume) {
+    try { Unregister-ScheduledTask -TaskName 'ApexTune-ContinueSetup' -Confirm:$false -ErrorAction SilentlyContinue } catch {}
+}
 $DataDir    = Join-Path $env:ProgramData 'ApexTune'
 # резервні копії, зроблені під старою назвою (WinGeHi), теж мають знаходитися
 $OldDirs    = @((Join-Path $env:ProgramData 'GeHi-Optimizer'), (Join-Path $env:ProgramData 'WinGeHi'), 'C:\WinGeHi\Data\Backups',
