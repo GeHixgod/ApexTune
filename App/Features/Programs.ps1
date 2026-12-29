@@ -1,4 +1,4 @@
-﻿# Розділ «Програми»: каталог, встановлення, оновлення та видалення
+﻿# Розділ «Програми»: каталог, встановлення та оновлення
 $script:AppList = @(Import-Csv -LiteralPath (Join-Path $Root 'App\Catalog\apps.csv') -Encoding UTF8)
 
 # Значок 28x28; поки картинки немає, видно першу літеру
@@ -196,31 +196,9 @@ function Update-AllApps {
 }
 
 function Get-InstalledApps {
-    $paths = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
-             'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*',
-             'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*'
-    Get-ItemProperty $paths -ErrorAction SilentlyContinue |
-        Where-Object { $_.DisplayName -and $_.UninstallString -and $_.SystemComponent -ne 1 -and -not $_.ParentKeyName -and $_.ReleaseType -notmatch 'Update|Hotfix' } |
+    Get-ItemProperty $script:UninstallKeys -ErrorAction SilentlyContinue |
+        Where-Object { $_.DisplayName -and $_.UninstallString -and $_.SystemComponent -ne 1 -and $_.NoRemove -ne 1 -and -not $_.ParentKeyName -and $_.ReleaseType -notmatch 'Update|Hotfix' } |
         Sort-Object DisplayName
-}
-
-function Uninstall-App($App) {
-    $script:LogPath = Join-Path $LogDir "ApexTune_uninstall_$(Get-Date -Format 'yyyyMMdd_HHmmss').txt"
-    Log "> Видалення: $($App.DisplayName)" 'Cyan'
-    try {
-        $cmd = [Environment]::ExpandEnvironmentVariables($App.UninstallString).Trim()
-        if ($App.WindowsInstaller -eq 1 -and $App.PSChildName -match '^\{[0-9A-Fa-f-]{36}\}$') { $exe = 'msiexec.exe'; $arg = "/x $($App.PSChildName)" }
-        elseif ($cmd -match '^"([^"]+)"\s*(.*)$' -or $cmd -match '^(.+?\.exe)(?:\s+(.*))?$') { $exe = $Matches[1]; $arg = $Matches[2] }
-        else { $exe = $env:ComSpec; $arg = "/c $cmd" }
-        $p = @{ FilePath = $exe }
-        if ($arg) { $p.ArgumentList = $arg }
-        $p.Wait = $true
-        $process = Start-Process @p -PassThru -ErrorAction Stop
-        if (Test-Path -LiteralPath $App.PSPath) { Log '    Запис програми ще є: видалення скасовано або не завершене.' 'DarkYellow' }
-        else { Log '    Програму видалено.' 'Green' }
-    } catch {
-        Log "    Помилка: $($_.Exception.Message)" 'Red'
-    }
 }
 
 # Обробники подій працюють після виходу з функції, тому стан лежить у $script:

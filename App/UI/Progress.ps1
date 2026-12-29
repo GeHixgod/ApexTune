@@ -46,6 +46,7 @@ function Invoke-Job([string]$File) {
             Uninstall-App $job.Uninstall
             [Console]::Out.WriteLine("##P|1|1|DONE|$label"); [Console]::Out.Flush()
         }
+        'cleanup'   { Remove-Leftovers $job.App @($job.Leftovers) }
         'restore'   { Invoke-Restore $job.Backup }
         'revert'    { Invoke-Revert ([string[]]$job.Revert) }
         'apply' {

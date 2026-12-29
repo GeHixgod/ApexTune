@@ -62,8 +62,7 @@ $Blocks = @{
             if ($Root.StartsWith($tmp, [StringComparison]::OrdinalIgnoreCase) -or $Root.StartsWith($wt, [StringComparison]::OrdinalIgnoreCase)) {
                 Log (Tr 'cleanSkip') 'DarkYellow'
             } else {
-                Remove-Item "$tmp\*" -Recurse -Force -ErrorAction SilentlyContinue
-                Remove-Item "$wt\*"  -Recurse -Force -ErrorAction SilentlyContinue
+                Clear-Folders 'CLEAN'
             }
         }
     }
@@ -382,17 +381,7 @@ $Blocks = @{
 
     'CLEANPLUS' = {
         Act $true {
-            $targets = @(
-                (Join-Path $env:LOCALAPPDATA 'D3DSCache')
-            ) | Select-Object -Unique
-            foreach ($folder in $targets) {
-                if (-not (Test-Path -LiteralPath $folder)) { continue }
-                $before = @(Get-ChildItem -LiteralPath $folder -Force -ErrorAction SilentlyContinue).Count
-                Get-ChildItem -LiteralPath $folder -Force -ErrorAction SilentlyContinue |
-                    Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
-                $after = @(Get-ChildItem -LiteralPath $folder -Force -ErrorAction SilentlyContinue).Count
-                Log ("Очищення {0}: видалено/звільнено елементів орієнтовно {1}." -f $folder, [math]::Max(0, ($before - $after))) 'Gray'
-            }
+            Clear-Folders 'CLEANPLUS'
             if (Get-Command Delete-DeliveryOptimizationCache -ErrorAction SilentlyContinue) {
                 try {
                     Log 'Очищення кешу Delivery Optimization...' 'Cyan'

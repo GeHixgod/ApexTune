@@ -107,6 +107,56 @@ function Disable-Task([string]$Path, [string]$Name) {
     }
 }
 
+# Папки, які чистять «Temp» і «Кеш шейдерів». Ті самі папки вимірює головне вікно
+function Get-CleanFolders([string]$Key) {
+    $low = Join-Path (Split-Path $env:LOCALAPPDATA) 'LocalLow'
+    $list = if ($Key -eq 'CLEAN') { [string]$env:TEMP, "$env:SystemRoot\Temp" }
+    else {
+        foreach ($p in 'D3DSCache', 'NVIDIA\DXCache', 'NVIDIA\GLCache', 'AMD\DxCache', 'AMD\DxcCache', 'AMD\Dx9Cache', 'AMD\VkCache', 'AMD\GLCache') { Join-Path $env:LOCALAPPDATA $p }
+        foreach ($p in 'NVIDIA\PerDriverVersion\DXCache', 'NVIDIA\PerDriverVersion\GLCache', 'Intel\ShaderCache') { Join-Path $low $p }
+    }
+    return @($list | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -Unique)
+}
+
+# Розмір папок у байтах; посилання на інші місця не рахуємо
+$FolderSize = {
+    param([string[]]$Paths)
+    [long]$sum = 0
+    $stack = New-Object 'Collections.Generic.Stack[string]'
+    foreach ($p in $Paths) { $stack.Push($p) }
+    while ($stack.Count) {
+        try {
+            foreach ($e in (New-Object IO.DirectoryInfo($stack.Pop())).EnumerateFileSystemInfos()) {
+                if ($e.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+                if ($e -is [IO.DirectoryInfo]) { $stack.Push($e.FullName) } else { $sum += $e.Length }
+            }
+        } catch { }
+    }
+    return $sum
+}
+function Get-FolderSize([string[]]$Paths) { & $FolderSize $Paths }
+
+function Format-Size([long]$Bytes) {
+    if ($Bytes -ge 1TB) { return '{0:0.0} ТБ' -f ($Bytes / 1TB) }
+    if ($Bytes -ge 1GB) { return '{0:0.0} ГБ' -f ($Bytes / 1GB) }
+    if ($Bytes -ge 1MB) { return '{0:0} МБ' -f ($Bytes / 1MB) }
+    return '{0:0} КБ' -f [Math]::Ceiling($Bytes / 1KB)
+}
+
+function Clear-Folders([string]$Key) {
+    $folders = @(Get-CleanFolders $Key)
+    $before = Get-FolderSize $folders
+    foreach ($f in $folders) {
+        # файли ApexTune_* потрібні самому завданню, яке зараз виконується
+        Get-ChildItem -LiteralPath $f -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -notlike 'ApexTune_*' } |
+            Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    $left = Get-FolderSize $folders
+    $script:StepInfo = "Звільнено $(Format-Size ([Math]::Max(0, $before - $left)))."
+    if ($left -gt 1MB) { $script:StepInfo += " Ще $(Format-Size $left) зайняті програмами, які зараз працюють." }
+    Log "    $($script:StepInfo)" 'Green'
+}
+
 function Act([bool]$Needed, [scriptblock]$Do) {
     if (-not $Needed) { $script:Skipped++; return }
     if ($script:Scan) { $script:Pending++; return }
@@ -117,14 +167,14 @@ function Begin-Group { $script:Skipped = 0 }
 function End-Group { if ($script:Skipped -gt 0) { Log (Tr 'skipInfo' $script:Skipped) 'DarkGray' } }
 
 # Результати кроків для підсумку: ok / warn / fail / skip / cancel
-function Start-Step { $script:StepErrors = @(); $script:StepWarnings = @() }
+function Start-Step { $script:StepErrors = @(); $script:StepWarnings = @(); $script:StepInfo = '' }
 function Add-Result([string]$Id, [string]$Title, [string]$State, [string]$Note = '') {
     $script:Results += @([pscustomobject]@{ Id = $Id; Title = $Title; State = $State; Note = $Note })
 }
 function Complete-Step([string]$Id, [string]$Title) {
     if ($script:StepErrors) { Add-Result $Id $Title 'fail' ($script:StepErrors -join "`n") }
     elseif ($script:StepWarnings) { Add-Result $Id $Title 'warn' ($script:StepWarnings -join "`n") }
-    else { Add-Result $Id $Title 'ok' }
+    else { Add-Result $Id $Title 'ok' $script:StepInfo }
     return $script:Results[-1].State
 }
 
