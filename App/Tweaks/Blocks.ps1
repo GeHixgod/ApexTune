@@ -79,8 +79,10 @@ $Blocks = @{
     }
 
     'SERV' = {
-        foreach ($s in 'MapsBroker', 'Fax', 'RetailDemo', 'RemoteRegistry', 'lfsvc', 'WMPNetworkSvc', 'wisvc', 'WpcMonSvc', 'TrkWks', 'WalletService', 'SEMgrSvc', 'SmsRouter') { Disable-Svc $s }
+        foreach ($s in 'MapsBroker', 'Fax', 'RetailDemo', 'RemoteRegistry', 'WMPNetworkSvc', 'wisvc', 'WpcMonSvc', 'TrkWks', 'WalletService', 'SEMgrSvc', 'SmsRouter') { Disable-Svc $s }
     }
+
+    'SERV_GEO' = { Disable-Svc 'lfsvc' }
 
     'INDEX' = { Disable-Svc 'WSearch' }
 
@@ -89,60 +91,23 @@ $Blocks = @{
     }
 
     'NOUPDATE' = {
-        Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU' 'NoAutoUpdate' 1
+        $wu = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate'
+        Set-Reg $wu 'DeferFeatureUpdates' 1
+        Set-Reg $wu 'DeferFeatureUpdatesPeriodInDays' 365
     }
 
-    'TELE' = {
-        $pol = 'HKLM:\SOFTWARE\Policies\Microsoft'
-        $dc  = "$pol\Windows\DataCollection"
-        Set-Reg $dc 'DoNotShowFeedbackNotifications' 1
-        Set-Reg $dc 'LimitDiagnosticLogCollection' 1
-        Set-Reg $dc 'LimitDumpCollection' 1
-        Set-Reg "$pol\Windows\TabletPC" 'PreventHandwritingDataSharing' 1
-        Set-Reg "$pol\Windows\HandwritingErrorReports" 'PreventHandwritingErrorReports' 1
-        Set-Reg "$pol\Windows\AppCompat" 'DisableInventory' 1
-        Set-Reg "$pol\Windows\AppCompat" 'AITEnable' 0
-        Set-Reg "$pol\Windows\AppCompat" 'DisableUAR' 1
-        Set-Reg "$pol\SQMClient\Windows" 'CEIPEnable' 0
-        Set-Reg "$pol\Windows\Windows Error Reporting" 'Disabled' 1
-        Set-Reg "$pol\Windows\CloudContent" 'DisableWindowsConsumerFeatures' 1
-        Set-Reg "$pol\Windows\System" 'AllowCrossDeviceClipboard' 0
-        Set-Reg 'HKCU:\Software\Microsoft\Input\TIPC' 'Enabled' 0
-        Set-Reg 'HKCU:\Software\Microsoft\InputPersonalization' 'RestrictImplicitInkCollection' 1
-        Set-Reg 'HKCU:\Software\Microsoft\InputPersonalization' 'RestrictImplicitTextCollection' 1
-        Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Privacy' 'TailoredExperiencesWithDiagnosticDataEnabled' 0
+    'PR_TELEMETRY' = {
+        Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DataCollection' 'AllowTelemetry' 1
         Set-Reg 'HKCU:\Software\Policies\Microsoft\Windows\CloudContent' 'DisableTailoredExperiencesWithDiagnosticData' 1
+        Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Privacy' 'TailoredExperiencesWithDiagnosticDataEnabled' 0
         Set-Reg 'HKCU:\Software\Microsoft\Siuf\Rules' 'NumberOfSIUFInPeriod' 0
-        $ss = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\SearchSettings'
-        Set-Reg $ss 'IsDynamicSearchBoxEnabled' 0
-        Set-Reg $ss 'IsMSACloudSearchEnabled' 0
-        Set-Reg $ss 'IsAADCloudSearchEnabled' 0
-        foreach ($n in 'MetricsReportingEnabled', 'UserFeedbackAllowed', 'PersonalizationReportingEnabled',
-                       'SpotlightExperiencesAndRecommendationsEnabled', 'ShowRecommendationsEnabled',
-                       'PromotionalTabsEnabled', 'ShowMicrosoftRewards', 'EdgeShoppingAssistantEnabled', 'DiagnosticData') {
-            Set-Reg "$pol\Edge" $n 0
-        }
-        Set-Reg $dc 'DisableOneSettingsDownloads' 1
-        Set-Reg $dc 'AllowDeviceNameInTelemetry' 0
-        Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'Start_TrackProgs' 0
-        Set-Reg 'HKCU:\Software\Policies\Microsoft\office\common\clienttelemetry' 'SendTelemetry' 3
-        Set-Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment' 'POWERSHELL_TELEMETRY_OPTOUT' '1' -Kind String
-        Disable-Svc 'diagsvc'
-        Disable-Svc 'diagnosticshub.standardcollector.service'
-        Disable-Task '\Microsoft\Windows\Autochk\' 'Proxy'
-        Disable-Task '\Microsoft\Windows\DiskDiagnostic\' 'Microsoft-Windows-DiskDiagnosticDataCollector'
-        Disable-Task '\Microsoft\Windows\Windows Error Reporting\' 'QueueReporting'
-        Disable-Svc 'WerSvc'
-        Set-Reg $dc 'AllowTelemetry' 0
-        Disable-Svc 'DiagTrack'
-        Disable-Svc 'dmwappushservice'
-        Disable-Task '\Microsoft\Windows\Application Experience\' 'Microsoft Compatibility Appraiser'
-        Disable-Task '\Microsoft\Windows\Application Experience\' 'ProgramDataUpdater'
-        Disable-Task '\Microsoft\Windows\Customer Experience Improvement Program\' 'Consolidator'
-        Disable-Task '\Microsoft\Windows\Customer Experience Improvement Program\' 'UsbCeip'
-        Disable-Task '\Microsoft\Windows\Customer Experience Improvement Program\' 'KernelCeipTask'
-        Disable-Task '\Microsoft\Windows\Feedback\Siuf\' 'DmClient'
-        Disable-Task '\Microsoft\Windows\Feedback\Siuf\' 'DmClientOnScenarioDownload'
+        Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\SearchSettings' 'IsDynamicSearchBoxEnabled' 0
+    }
+
+    'GAMEDVR' = {
+        Set-Reg 'HKCU:\System\GameConfigStore' 'GameDVR_Enabled' 0
+        Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR' 'AppCaptureEnabled' 0
+        Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\GameDVR' 'AllowGameDVR' 0
     }
 
     'GAMEBAR' = {
@@ -150,9 +115,13 @@ $Blocks = @{
         Set-Reg $gb 'UseNexusForGameBarEnabled' 0
         Set-Reg $gb 'ShowStartupPanel' 0
         Set-Reg $gb 'GamePanelStartupTipIndex' 3
-        Set-Reg 'HKCU:\System\GameConfigStore' 'GameDVR_Enabled' 0
-        Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR' 'AppCaptureEnabled' 0
-        Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\GameDVR' 'AllowGameDVR' 0
+    }
+
+    'MOUSEACCEL' = {
+        $m = 'HKCU:\Control Panel\Mouse'
+        Set-Reg $m 'MouseSpeed' '0' -Kind String
+        Set-Reg $m 'MouseThreshold1' '0' -Kind String
+        Set-Reg $m 'MouseThreshold2' '0' -Kind String
     }
 
     'STARTCLEAN' = {
@@ -184,26 +153,30 @@ $Blocks = @{
         Set-Reg 'HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\Bags\AllFolders\Shell' 'FolderType' 'NotSpecified' -Kind String
     }
 
-    'STORESEARCH' = {
-        $db = "$env:LOCALAPPDATA\Packages\Microsoft.WindowsStore_8wekyb3d8bbwe\LocalState\store.db"
-        $need = $false
-        if (Test-Path -LiteralPath $db) {
-            $acl = Get-Acl -LiteralPath $db -ErrorAction SilentlyContinue
-            $need = -not ($acl -and @($acl.Access | Where-Object { $_.AccessControlType -eq 'Deny' }).Count)
-        }
-        Act $need {
-            icacls.exe $db /deny '*S-1-1-0:F' | Out-Null
-            if ($LASTEXITCODE -eq 0) { Add-Undo 'action' 'storesearch' $db }
-        }
+    'BINGSEARCH' = {
+        Set-Reg 'HKCU:\Software\Policies\Microsoft\Windows\Explorer' 'DisableSearchBoxSuggestions' 1
     }
 
     'RSTORAGE' = {
-        if ($script:Scan) {
-            $v = Get-RegValue 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\ReserveManager' 'ShippedWithReserves'
-            if ($null -ne $v) { Act ($v -eq 1) {}; return }
+        # ShippedWithReserves indicates whether the device originally shipped
+        # with Reserved Storage; it does NOT report its current enabled state.
+        # Always query the servicing API so the GUI scan reflects the real state.
+        $st = $null
+        try { $st = Get-WindowsReservedStorageState -ErrorAction Stop } catch { }
+        $state = if ($st -and $st.PSObject.Properties['ReservedStorageState']) {
+            [string]$st.ReservedStorageState
+        } else { '' }
+
+        if ($state -notin 'Enabled', 'Disabled') {
+            if (-not $script:Scan) {
+                throw 'Не вдалося визначити фактичний стан Reserved Storage через Windows.'
+            }
+            # Unknown state must not be marked as applied during the GUI scan.
+            $script:Pending++
+            return
         }
-        $st = Get-WindowsReservedStorageState -ErrorAction SilentlyContinue
-        Act ([bool]($st -and [string]$st.ReservedStorageState -eq 'Enabled')) {
+
+        Act ($state -eq 'Enabled') {
             Set-WindowsReservedStorageState -State Disabled -ErrorAction Stop | Out-Null
             Add-Undo 'action' 'rstorage_on'
         }
@@ -245,14 +218,16 @@ $Blocks = @{
                  'MSTeams', 'Microsoft.OutlookForWindows', 'MicrosoftCorporationII.QuickAssist',
                  'MicrosoftCorporationII.MicrosoftFamily', 'Microsoft.People', 'Microsoft.ZuneVideo',
                  'Microsoft.WindowsMaps', 'Microsoft.MixedReality.Portal'
-        $found = @(Get-AppxPackage -AllUsers -ErrorAction SilentlyContinue | Where-Object { $names -contains $_.Name })
-        # під час перевірки читаємо реєстр замість повільного DISM
+        # під час перевірки читаємо реєстр замість повільного Get-AppxPackage / DISM
         if ($script:Scan) {
             $staged = @(Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Appx\AppxAllUserStore\Applications' -ErrorAction SilentlyContinue |
                 Where-Object { $names -contains ($_.PSChildName -split '_')[0] })
-            Act (($found.Count + $staged.Count) -gt 0) {}
+            $userPkgs = @(Get-ChildItem 'HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages' -ErrorAction SilentlyContinue |
+                Where-Object { $names -contains ($_.PSChildName -split '_')[0] })
+            Act (($userPkgs.Count + $staged.Count) -gt 0) {}
             return
         }
+        $found = @(Get-AppxPackage -AllUsers -ErrorAction SilentlyContinue | Where-Object { $names -contains $_.Name })
         $prov  = @(Get-AppxProvisionedPackage -Online -ErrorAction SilentlyContinue | Where-Object { $names -contains $_.DisplayName })
         Act (($found.Count + $prov.Count) -gt 0) {
             $list = @($found.Name) + @($prov.DisplayName) | Where-Object { $_ } | Sort-Object -Unique
@@ -403,6 +378,15 @@ $Blocks = @{
                     Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
                 $after = @(Get-ChildItem -LiteralPath $folder -Force -ErrorAction SilentlyContinue).Count
                 Log ("Очищення {0}: видалено/звільнено елементів орієнтовно {1}." -f $folder, [math]::Max(0, ($before - $after))) 'Gray'
+            }
+            if (Get-Command Delete-DeliveryOptimizationCache -ErrorAction SilentlyContinue) {
+                try {
+                    Log 'Очищення кешу Delivery Optimization...' 'Cyan'
+                    Delete-DeliveryOptimizationCache -Force -ErrorAction Stop | Out-Null
+                    Log 'Кеш Delivery Optimization очищено.' 'Green'
+                } catch {
+                    Log ("Не вдалося очистити кеш Delivery Optimization: {0}" -f $_.Exception.Message) 'DarkYellow'
+                }
             }
             Log 'Кеш шейдерів буде створено повторно під час наступного запуску ігор; перший запуск може бути довшим.' 'DarkYellow'
             Log 'Файли, які використовуються системою або програмами, пропущено.' 'Green'

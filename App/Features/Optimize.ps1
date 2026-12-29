@@ -1,4 +1,27 @@
 ﻿function Test-Applied([string]$Key) {
+    # Windows Security may turn Memory Integrity off manually and remove the
+    # Enabled value. In that case, verify the actual Device Guard HVCI state.
+    if ($Key -eq 'COREISO') {
+        $hvciPath = 'HKLM:\SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity'
+        $hvciEnabled = Get-RegValue $hvciPath 'Enabled'
+        if ($null -ne $hvciEnabled) { return ([int]$hvciEnabled -eq 0) }
+        try {
+            $dg = Get-CimInstance -Namespace 'root\Microsoft\Windows\DeviceGuard' -ClassName Win32_DeviceGuard -ErrorAction Stop
+            $configured = @($dg.SecurityServicesConfigured) -contains 2
+            $running = @($dg.SecurityServicesRunning) -contains 2
+            return (-not $configured -and -not $running)
+        } catch {
+            try {
+                $dg = Get-WmiObject -Namespace 'root\Microsoft\Windows\DeviceGuard' -Class Win32_DeviceGuard -ErrorAction Stop
+                $configured = @($dg.SecurityServicesConfigured) -contains 2
+                $running = @($dg.SecurityServicesRunning) -contains 2
+                return (-not $configured -and -not $running)
+            } catch {
+                # If Windows cannot report Device Guard state, use the normal
+                # registry-based scan rather than guessing that it is disabled.
+            }
+        }
+    }
     $script:Scan = $true; $script:Pending = 0
     try { $null = & $Blocks[$Key] } catch { $script:Pending++ }
     $script:Scan = $false
@@ -45,12 +68,33 @@ function Invoke-Optimize {
 
     $script:T = @{}
     foreach ($i in $Items) { $script:T[$i.K] = [int]($i.K -in $script:GuiSel -and -not $Applied[$i.K]) }
+    $hasChanges = @($script:T.Values | Where-Object { $_ -eq 1 }).Count -gt 0
+    if (-not $hasChanges) { Log 'Усе вибране вже застосовано.'; return }
+    # Точка відновлення створюється автоматично перед будь-якими змінами
+    if ($script:T['RP'] -ne 1) { $script:T['RP'] = 1 }
     $script:Total = @($script:T.Values | Where-Object { $_ -eq 1 }).Count
     $script:Num = 0
-    if (-not $script:Total) { Log 'Усе вибране вже застосовано.'; return }
 
     Clear-Host
     Log (Tr 'startLog' 'GUI (UA)') 'Yellow'
+
+    # Автоматичний JSON-бекап поточного стану твіків перед застосуванням змін
+    try {
+        $autoBackupPath = Join-Path $BackupRoot "Settings_auto_$TS.json"
+        $autoBackup = [ordered]@{
+            App = 'ApexTune'
+            Type = 'SettingsBackup'
+            Trigger = 'BeforeApply'
+            Version = $AppVersion
+            Created = (Get-Date).ToString('o')
+            Applied = @($Applied.Keys | Where-Object { $Applied[$_] } | Sort-Object)
+            PendingSelection = @($script:GuiSel | Sort-Object)
+        }
+        $autoBackup | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $autoBackupPath -Encoding UTF8
+        Log "Автобекап налаштувань збережено: $autoBackupPath" 'DarkGray'
+    } catch {
+        Log ("Не вдалося зберегти автобекап налаштувань: {0}" -f $_.Exception.Message) 'DarkYellow'
+    }
 
     Do-Step 'RP'
 

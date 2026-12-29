@@ -1,6 +1,6 @@
 ﻿#Requires -Version 5.1
 # =====================================================================
-#  ApexTune 2026.12.1 - збалансована оптимізація Windows 11
+#  ApexTune 2026.12.2 - збалансована оптимізація Windows 11
 #  0.6: ігрові налаштування, керування автозавантаженням через Windows Settings, розширене очищення кешу.
 #  Одноразові інструменти обслуговування запускаються лише вручну та можуть не мати відкату.
 #  Графічне вікно: позначте потрібні твіки та натисніть «Застосувати» або «Відкат змін»
@@ -9,7 +9,7 @@
 #     Set-ExecutionPolicy -Scope Process Bypass; .\ApexTune.ps1
 # =====================================================================
 
-param([string]$JobFile)
+param([string]$JobFile, [switch]$AutoResume)
 trap { Add-Type -AssemblyName PresentationFramework; [void][Windows.MessageBox]::Show("$_`n$($_.InvocationInfo.PositionMessage)", 'ApexTune'); break }
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 . (Join-Path $PSScriptRoot 'App\Core\Strings.ps1')
@@ -36,7 +36,11 @@ if (-not $JobFile) {
     }
 }
 
-$AppVersion = '2026.12.1'
+$AppVersion = '2026.12.2'
+$script:AutoResumeSetup = [bool]$AutoResume
+if ($AutoResume) {
+    try { Unregister-ScheduledTask -TaskName 'ApexTune-ContinueSetup' -Confirm:$false -ErrorAction SilentlyContinue } catch {}
+}
 $DataDir    = Join-Path $env:ProgramData 'ApexTune'
 # резервні копії, зроблені під старою назвою (WinGeHi), теж мають знаходитися
 $OldDirs    = @((Join-Path $env:ProgramData 'GeHi-Optimizer'), (Join-Path $env:ProgramData 'WinGeHi'), 'C:\WinGeHi\Data\Backups',

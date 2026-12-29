@@ -1,4 +1,4 @@
-﻿# ApexTune 2026.12.1: вкладки «Програми» та «Видалення»
+﻿# ApexTune 2026.12.2: вкладки «Програми» та «Видалення»
 $script:AppList = @(Import-Csv -LiteralPath (Join-Path $Root 'App\Catalog\apps.csv') -Encoding UTF8)
 
 # Значок 28x28; поки картинки немає, видно першу літеру
@@ -214,17 +214,20 @@ function Initialize-AppPages($Window, $AppsPanel, $RemovePanel) {
             $name.Text = $app.Name; $name.VerticalAlignment = 'Center'
             $open = $app.Repo -ne ''
             $info = New-Object Windows.Controls.StackPanel
-            $info.Width = 118; $info.VerticalAlignment = 'Center'
+            $info.Width = 260; $info.VerticalAlignment = 'Center'
             $name.TextWrapping = 'Wrap'
             [void]$info.Children.Add($name)
             if ($open) {
                 $badge = New-Object Windows.Controls.Border
-                $badge.Background = '#173324'; $badge.CornerRadius = '4'; $badge.Padding = '5,0'; $badge.HorizontalAlignment = 'Left'; $badge.Margin = '0,3,0,0'
+                $badge.Background = '#181818'; $badge.CornerRadius = '4'; $badge.Padding = '5,0'; $badge.HorizontalAlignment = 'Left'; $badge.Margin = '0,3,0,0'
                 $mark = New-Object Windows.Controls.TextBlock
                 $mark.Text = '</> Open Source'; $mark.FontSize = 10.5; $mark.Foreground = '#6EE7A0'
                 $badge.Child = $mark
                 [void]$info.Children.Add($badge)
             }
+            $about = New-Object Windows.Controls.TextBlock
+            $about.Text = $app.Description; $about.TextWrapping = 'Wrap'; $about.FontSize = 12; $about.Foreground = '#9D9DA6'; $about.Margin = '0,4,0,6'
+            [void]$info.Children.Add($about)
             [void]$row.Children.Add($info)
             $link = New-Object Windows.Controls.Button
             $link.Content = if ($open) { 'GitHub ↗' } else { 'Сайт ↗' }
@@ -233,60 +236,28 @@ function Initialize-AppPages($Window, $AppsPanel, $RemovePanel) {
             $link.FontSize = 11.5; $link.Padding = '8,4'; $link.Margin = '0'; $link.VerticalAlignment = 'Center'
             # explorer.exe відкриває браузер без прав адміністратора
             $link.Add_Click({ Start-Process explorer.exe $this.Tag })
-            [void]$row.Children.Add($link)
-            $c.Content = $row; $c.Width = 320; $c.Margin = '0,0,8,8'; $c.Foreground = $Window.Foreground; $c.Uid = $app.Id
+            $link.HorizontalAlignment = 'Left'
+            [void]$info.Children.Add($link)
+            $c.Content = $row; $c.Width = 410; $c.Margin = '0,0,8,8'; $c.Foreground = $Window.Foreground; $c.Uid = $app.Id
             $script:AppBoxes += $c
             [void]$wrap.Children.Add($c)
         }
         [void]$AppsPanel.Children.Add($wrap)
     }
-    $btn = New-Object Windows.Controls.Button
-    $btn.Content = 'Встановити вибрані'; $btn.HorizontalAlignment = 'Left'; $btn.Margin = '0,8,0,0'
-    $btn.Add_Click({
+    $script:InstallBtn = $Window.FindName('BtnInstall')
+    $script:UpdateInstall = {
+        $n = @($script:AppBoxes | Where-Object { $_.IsChecked }).Count
+        $script:InstallBtn.Content = "Встановити вибрані ($n)"
+        $script:InstallBtn.Opacity = if ($n) { 1 } else { 0.55 }
+    }
+    foreach ($c in $script:AppBoxes) { $c.Add_Checked($script:UpdateInstall); $c.Add_Unchecked($script:UpdateInstall) }
+    $Window.FindName('BtnAppsClear').Add_Click({ foreach ($c in $script:AppBoxes) { $c.IsChecked = $false } })
+    & $script:UpdateInstall
+    $script:InstallBtn.Add_Click({
         $ids = @($script:AppBoxes | Where-Object { $_.IsChecked } | ForEach-Object { $_.Uid })
         if (-not $ids) { (Show-Msg ('Позначте хоча б одну програму.') ('ApexTune')) | Out-Null; return }
         if ((Show-Msg ("Встановити вибрані програми: $($ids.Count)?") ('ApexTune') ('YesNo') ('Question')) -ne 'Yes') { return }
         if ($script:StartGuiJob) { & $script:StartGuiJob @{ Action = 'install'; Install = $ids } }
     })
-    [void]$AppsPanel.Children.Add($btn)
 
-    $label = New-Object Windows.Controls.TextBlock
-    $label.Text = 'Пошук за назвою або видавцем:'; $label.Margin = '0,0,0,6'
-    $script:FindBox = New-Object Windows.Controls.TextBox
-    $script:FindBox.Padding = '10,8'; $script:FindBox.Margin = '0,0,0,8'
-    $script:List = New-Object Windows.Controls.ListBox
-    $script:List.Height = 520; $script:List.Background = 'Transparent'; $script:List.HorizontalContentAlignment = 'Stretch'
-    $script:Installed = @(Get-InstalledApps)
-    $script:FillList = {
-        $q = $script:FindBox.Text.Trim()
-        $script:List.Items.Clear()
-        foreach ($a in $script:Installed) {
-            if ($q -and "$($a.DisplayName) $($a.Publisher)".IndexOf($q, [StringComparison]::CurrentCultureIgnoreCase) -lt 0) { continue }
-            $size = if ($a.EstimatedSize) { '{0:N1} МБ' -f ($a.EstimatedSize / 1024) } else { '—' }
-            $t = New-Object Windows.Controls.TextBlock
-            $t.Text = "$($a.DisplayName)`nВерсія: $($a.DisplayVersion)  ·  Видавець: $($a.Publisher)  ·  Розмір: $size"
-            $t.TextTrimming = 'CharacterEllipsis'
-            $item = New-Object Windows.Controls.ListBoxItem
-            $id = [string]$a.PSPath
-            if (-not $script:IconCache.ContainsKey($id)) { $script:IconCache[$id] = Get-LocalIcon $a }
-            $row = New-Object Windows.Controls.StackPanel
-            $row.Orientation = 'Horizontal'
-            [void]$row.Children.Add((New-IconTile $a.DisplayName $script:IconCache[$id]))
-            [void]$row.Children.Add($t)
-            $item.Content = $row; $item.Tag = $a; $item.Padding = '8,6'; $item.Foreground = 'White'
-            [void]$script:List.Items.Add($item)
-        }
-    }
-    $script:FindBox.Add_TextChanged($script:FillList)
-    $del = New-Object Windows.Controls.Button
-    $del.Content = 'Запустити деінсталятор'; $del.HorizontalAlignment = 'Left'; $del.Margin = '0,10,0,0'
-    $del.Add_Click({
-        if (-not $script:List.SelectedItem) { return }
-        $a = $script:List.SelectedItem.Tag
-        if ((Show-Msg ("Видалити «$($a.DisplayName)»?`nЦю дію неможливо відкотити.`n`nБуде запущено з правами адміністратора:`n$($a.UninstallString)") ('ApexTune') ('YesNo') ('Warning')) -eq 'Yes') {
-            if ($script:StartGuiJob) { & $script:StartGuiJob @{ Action = 'uninstall'; Uninstall = $a } }
-        }
-    })
-    foreach ($el in $label, $script:FindBox, $script:List, $del) { [void]$RemovePanel.Children.Add($el) }
-    & $script:FillList
 }

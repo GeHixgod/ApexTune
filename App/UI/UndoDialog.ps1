@@ -5,10 +5,10 @@ function Show-UndoDialog($Owner, [string[]]$Keys) {
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="ApexTune: режим відкату" Width="720" Height="680" WindowStartupLocation="CenterOwner"
-        Background="#18181A" Foreground="#F3F3F4" FontFamily="Segoe UI">
+        Background="#000000" Foreground="#ECEEF1" FontFamily="Segoe UI">
   <DockPanel Margin="20">
     <TextBlock DockPanel.Dock="Top" Text="Режим відкату змін" FontSize="20" FontWeight="SemiBold"/>
-    <TextBlock x:Name="Info" DockPanel.Dock="Top" TextWrapping="Wrap" Foreground="#9D9DA6" FontSize="13" Margin="0,4,0,12"/>
+    <TextBlock x:Name="Info" DockPanel.Dock="Top" TextWrapping="Wrap" Foreground="#9BA3AE" FontSize="13" Margin="0,4,0,12"/>
     <StackPanel x:Name="Top" DockPanel.Dock="Top" Orientation="Horizontal"/>
     <DockPanel x:Name="Bottom" DockPanel.Dock="Bottom" Margin="0,10,0,0" LastChildFill="False"/>
     <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="List" Margin="0,0,10,0"/></ScrollViewer>
@@ -29,12 +29,12 @@ function Show-UndoDialog($Owner, [string[]]$Keys) {
         $panel = New-Object Windows.Controls.StackPanel
         $title = New-Object Windows.Controls.TextBlock
         $title.Text = if ($item) { $item.Q } else { Tr "q_$key" }
-        $title.FontSize = 14.5; $title.TextWrapping = 'Wrap'; $title.Foreground = $brush.ConvertFromString('#F3F3F4')
+        $title.FontSize = 14.5; $title.TextWrapping = 'Wrap'; $title.Foreground = $brush.ConvertFromString('#ECEEF1')
         [void]$panel.Children.Add($title)
         if ($item -and $item.Desc) {
             $desc = New-Object Windows.Controls.TextBlock
             $desc.Text = $item.Desc -replace '^Що робить:\s*', ''
-            $desc.FontSize = 12; $desc.TextWrapping = 'Wrap'; $desc.Foreground = $brush.ConvertFromString('#9D9DA6')
+            $desc.FontSize = 12; $desc.TextWrapping = 'Wrap'; $desc.Foreground = $brush.ConvertFromString('#9BA3AE')
             [void]$panel.Children.Add($desc)
         }
         $c = New-Object Windows.Controls.CheckBox
@@ -54,7 +54,7 @@ function Show-UndoDialog($Owner, [string[]]$Keys) {
     $full.Add_Click({ $dlg.Tag = 'full'; $dlg.DialogResult = $true })
     $ok = New-Object Windows.Controls.Button
     $ok.Content = 'Відкотити вибрані (0)'; $ok.IsEnabled = $false
-    $ok.Background = $brush.ConvertFromString('#4CC38A'); $ok.Foreground = $brush.ConvertFromString('#0C1F15')
+    $ok.Background = $brush.ConvertFromString('#4CC28A'); $ok.Foreground = $brush.ConvertFromString('#FFFFFF')
     [Windows.Controls.DockPanel]::SetDock($ok, 'Right')
     $ok.Add_Click({ $dlg.Tag = 'selected'; $dlg.DialogResult = $true })
     foreach ($b in $full, $ok) { [void]$dlg.FindName('Bottom').Children.Add($b) }

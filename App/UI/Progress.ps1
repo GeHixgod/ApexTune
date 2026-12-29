@@ -8,7 +8,7 @@ function Invoke-Job([string]$File) {
     # консоль прихована, тому всі запитання показуємо вікнами
     # невидиме вікно поверх усіх: без власника запит із прихованого процесу не видно
     function New-TopOwner {
-        $o = New-Object Windows.Window -Property @{ Width = 1; Height = 1; Left = -10000; Top = -10000; WindowStyle = 'None'; ShowInTaskbar = $false; Topmost = $true }
+        $o = New-Object Windows.Window -Property @{ Width = 1; Height = 1; Left = -10000; Top = -10000; WindowStyle = 'None'; ShowInTaskbar = $false; Topmost = $false }
         $o.Show(); [void]$o.Activate()
         return $o
     }
@@ -50,35 +50,35 @@ function Show-Progress($Job) {
     $Job | Export-Clixml -LiteralPath $file
     [xml]$x = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="ApexTune: виконання" Width="820" Height="560" WindowStartupLocation="CenterScreen" Background="#0E1014" Foreground="#ECEEF2">
+        Title="ApexTune: виконання" Width="820" Height="560" WindowStartupLocation="CenterScreen" Background="#000000" Foreground="#ECEEF1">
   <Window.Resources>
     <Style TargetType="Button">
-      <Setter Property="Foreground" Value="#F1F5F9"/><Setter Property="Background" Value="#252D3A"/>
+      <Setter Property="Foreground" Value="#ECEEF1"/><Setter Property="Background" Value="#292929"/>
       <Setter Property="BorderThickness" Value="0"/><Setter Property="Padding" Value="18,8"/>
       <Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Cursor" Value="Hand"/>
     </Style>
   </Window.Resources>
   <DockPanel Margin="18">
-    <Border DockPanel.Dock="Top" Background="#171C25" BorderBrush="#293241" BorderThickness="1" CornerRadius="14" Padding="16" Margin="0,0,0,14">
+    <Border DockPanel.Dock="Top" Background="#080808" BorderBrush="#292929" BorderThickness="1" CornerRadius="14" Padding="16" Margin="0,0,0,14">
       <Grid>
         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-        <Border Width="42" Height="42" CornerRadius="12" Background="#1D5737" VerticalAlignment="Center">
-          <TextBlock Text="A" FontSize="25" FontWeight="Bold" Foreground="#8BE0A8" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        <Border Width="42" Height="42" CornerRadius="12" Background="#141414" VerticalAlignment="Center">
+          <TextBlock Text="A" FontSize="25" FontWeight="Bold" Foreground="#8BE8BD" HorizontalAlignment="Center" VerticalAlignment="Center"/>
         </Border>
         <StackPanel Grid.Column="1" Margin="13,0,0,0" VerticalAlignment="Center">
           <TextBlock Text="ApexTune" FontSize="19" FontWeight="Bold"/>
-          <TextBlock Text="Центр виконання завдань" Foreground="#8793A5" FontSize="12"/>
+          <TextBlock Text="Центр виконання завдань" Foreground="#9BA3AE" FontSize="12"/>
         </StackPanel>
-        <TextBlock x:Name="Percent" Grid.Column="2" Text="0%" FontSize="24" FontWeight="Bold" Foreground="#65D995" VerticalAlignment="Center"/>
+        <TextBlock x:Name="Percent" Grid.Column="2" Text="0%" FontSize="24" FontWeight="Bold" Foreground="#8BE8BD" VerticalAlignment="Center"/>
       </Grid>
     </Border>
     <TextBlock x:Name="Step" DockPanel.Dock="Top" FontSize="15" Text="Перевіряю стан системи..."/>
-    <ProgressBar x:Name="Bar" DockPanel.Dock="Top" Height="12" Margin="0,12,0,14" IsIndeterminate="True" Foreground="#36B875" Background="#252D3A"/>
+    <ProgressBar x:Name="Bar" DockPanel.Dock="Top" Height="12" Margin="0,12,0,14" IsIndeterminate="True" Foreground="#4CC28A" Background="#292929"/>
     <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
       <Button x:Name="Pause" Content="Призупинити"/>
-      <Button x:Name="Stop" Content="Скасувати" Margin="8,0,0,0" Background="#713B43"/>
+      <Button x:Name="Stop" Content="Скасувати" Margin="8,0,0,0" Background="#7A3338"/>
     </StackPanel>
-    <Border Background="#090C11" BorderBrush="#293241" BorderThickness="1" CornerRadius="10" Padding="10">
+    <Border Background="#000000" BorderBrush="#292929" BorderThickness="1" CornerRadius="10" Padding="10">
       <TextBox x:Name="Out" IsReadOnly="True" Background="Transparent" BorderThickness="0" Foreground="#B9C8D9" FontFamily="Consolas" FontSize="12" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"/>
     </Border>
   </DockPanel>
