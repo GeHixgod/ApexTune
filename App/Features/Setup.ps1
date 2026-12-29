@@ -28,6 +28,82 @@ $SetupSteps = @(
     @{ K='VCREDIST';Dir='6_VCRedist';Ext='*.exe';                  T='6. Microsoft Visual C++ (x86 + x64)'; D='Перевіряє встановлені бібліотеки та автоматично завантажує відсутні пакети з офіційних серверів Microsoft.' }
 )
 
+
+# ---------------------------------------------------------------------
+# Попередня перевірка компонентів і драйверів
+# ---------------------------------------------------------------------
+# Оцінка драйверів лише за тим, що реально видно на ПК. Чи є новіша версія,
+# надійно визначити не можна, тому зелена галочка означає "встановлено й працює".
+#   bad     - пристрій повідомляє про помилку або не знайдений
+#   partial - базовий драйвер Windows замість фірмового, або драйвер відеокарти старший за рік
+function Get-DriverStatus([string]$Kind, $Drivers, $ErrorIds) {
+    $list = @(switch ($Kind) {
+        'gpu'  { $Drivers | Where-Object { $_.DeviceClass -eq 'DISPLAY' -and $_.DeviceID -like 'PCI\*' } }
+        'net'  { $Drivers | Where-Object { $_.DeviceClass -eq 'NET' -and ($_.DeviceID -like 'PCI\*' -or $_.DeviceID -like 'USB\*') } }
+        'chip' { $Drivers | Where-Object { $_.DeviceClass -eq 'SYSTEM' -and $_.DeviceName -match '(?i)chipset|SMBus|GPIO|Serial IO|PSP|Management Engine|LPC' } }
+    })
+    if (-not $list.Count) {
+        if ($Kind -eq 'chip') { return @{ State = 'unknown'; Text = 'Пристрої чипсета не розпізнано'; Url = $null } }
+        return @{ State = 'bad'; Text = 'Пристрій не знайдено або драйвер не встановлено'; Url = $null }
+    }
+
+    $broken = @($list | Where-Object { $ErrorIds -contains $_.DeviceID })
+    $branded = @($list | Where-Object { $_.DriverProviderName -and $_.DriverProviderName -notmatch 'Microsoft' })
+    $d = if ($broken.Count) { $broken[0] } elseif ($branded.Count) { $branded[0] } else { $list[0] }
+    # з кількох відеокарт показуємо ту, що потребує уваги
+    if ($Kind -eq 'gpu' -and -not $broken.Count) {
+        $weak = @($list | Where-Object { $_.DriverProviderName -match 'Microsoft' -or ($_.DriverDate -and $_.DriverDate -lt (Get-Date).AddYears(-1)) })
+        if ($weak.Count) { $d = $weak[0] }
+    }
+
+    $date = if ($d.DriverDate) { ([datetime]$d.DriverDate).ToString('yyyy-MM-dd') } else { 'невідома' }
+    $info = "$($d.DeviceName) — v$($d.DriverVersion), дата $date"
+    $url = switch -Regex ("$($d.DeviceName) $($d.DriverProviderName)") {
+        'NVIDIA'                     { 'https://www.nvidia.com/Download/index.aspx'; break }
+        'AMD|Advanced Micro|Radeon'  { 'https://www.amd.com/en/support/download/drivers.html'; break }
+        'Intel'                      { 'https://www.intel.com/content/www/us/en/download-center/home.html'; break }
+        'Realtek'                    { 'https://www.realtek.com/'; break }
+        default                      { $null }
+    }
+
+    if ($broken.Count) { return @{ State = 'bad'; Text = "$info · Windows повідомляє про помилку пристрою"; Url = $url } }
+    if ($Kind -eq 'gpu' -and $d.DriverProviderName -match 'Microsoft') {
+        return @{ State = 'partial'; Text = "$info · Базовий драйвер Windows: встановіть драйвер виробника"; Url = $url }
+    }
+    if ($Kind -eq 'chip' -and -not $branded.Count) {
+        return @{ State = 'partial'; Text = "$info · Лише базові драйвери Windows: радимо пакет чипсета"; Url = $url }
+    }
+    if ($Kind -eq 'gpu' -and $d.DriverDate -and $d.DriverDate -lt (Get-Date).AddYears(-1)) {
+        return @{ State = 'partial'; Text = "$info · Драйверу понад рік: варто оновити"; Url = $url }
+    }
+    return @{ State = 'ok'; Text = "$info · Встановлено й працює"; Url = $url }
+}
+
+# П'ять результатів у порядку рядків на сторінці
+function Get-SetupAudit {
+    $total = 0; $found = 0
+    foreach ($year in '2005','2008','2010','2012','2013','2015+') {
+        foreach ($arch in 'x86','x64') {
+            if ($arch -eq 'x64' -and -not [Environment]::Is64BitOperatingSystem) { continue }
+            $total++
+            if (Test-VCRuntimeInstalled $year $arch) { $found++ }
+        }
+    }
+    @{ State = if ($found -eq $total) { 'ok' } elseif ($found) { 'partial' } else { 'bad' }; Text = "$found із $total пакетів встановлено" }
+
+    $dirs = @((Join-Path $env:WINDIR 'System32'))
+    if ([Environment]::Is64BitOperatingSystem) { $dirs += Join-Path $env:WINDIR 'SysWOW64' }
+    $dll = 'D3DX9_43.dll','D3DX10_43.dll','D3DX11_43.dll','XAudio2_7.dll','XInput1_3.dll'
+    $dxTotal = $dirs.Count * $dll.Count
+    $dx = @(foreach ($dir in $dirs) { foreach ($n in $dll) { if (Test-Path -LiteralPath (Join-Path $dir $n)) { $n } } }).Count
+    @{ State = if ($dx -eq $dxTotal) { 'ok' } elseif ($dx) { 'partial' } else { 'bad' }; Text = "Виявлено $dx із $dxTotal legacy-бібліотек" }
+
+    $drivers = @(Get-CimInstance Win32_PnPSignedDriver -ErrorAction Stop)
+    # код 22 = пристрій вимкнений користувачем, це не помилка
+    $errorIds = @(Get-CimInstance Win32_PnPEntity -Filter 'ConfigManagerErrorCode <> 0 AND ConfigManagerErrorCode <> 22' -ErrorAction SilentlyContinue | ForEach-Object { $_.DeviceID })
+    foreach ($kind in 'gpu','chip','net') { Get-DriverStatus $kind $drivers $errorIds }
+}
+
 # Hardware detection: works on a clean Windows without vendor drivers (PCI vendor IDs)
 function Get-Hardware {
     if (-not $script:HardwareCache) { $script:HardwareCache = Read-Hardware }

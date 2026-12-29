@@ -460,6 +460,71 @@ function Show-Gui {
     $hwText = New-Text 'Ваш ПК: визначаю…' '#6EE7A0' 14
     $hwText.Margin = '0,0,0,14'
     [void]$ui.SetupPanel.Children.Add($hwText)
+    $auditBtn = New-Object Windows.Controls.Button
+    $auditBtn.Content = 'Почати перевірку'
+    $auditBtn.Background = $brush.ConvertFromString('#6546A5')
+    $auditBtn.HorizontalAlignment = 'Left'; $auditBtn.Margin = '0,0,0,12'
+    $statusPanel = New-Object Windows.Controls.StackPanel
+    $statusPanel.Margin = '0,0,0,14'
+    [void]$ui.SetupPanel.Children.Add($auditBtn)
+    [void]$ui.SetupPanel.Children.Add($statusPanel)
+    $installPanel = New-Object Windows.Controls.StackPanel
+    $installPanel.Visibility = 'Collapsed'
+    $installHeader = New-Text 'Меню встановлення' '#FFFFFF' 18
+    $installHeader.FontWeight = 'SemiBold'; $installHeader.Margin = '0,4,0,10'
+    [void]$installPanel.Children.Add($installHeader)
+    [void]$ui.SetupPanel.Children.Add($installPanel)
+    $script:SetupAuditCompleted = $false
+    $statusRows = @()
+    foreach ($label in @('Microsoft Visual C++','DirectX June 2010','Відеокарта','Чипсет','Драйвер мережі')) {
+        $line = New-Object Windows.Controls.DockPanel; $line.LastChildFill = $true; $line.Margin = '0,3,0,3'
+        $mark = New-Object Windows.Controls.TextBlock; $mark.Text = '○'; $mark.FontSize = 17; $mark.FontWeight = 'Bold'; $mark.Foreground = $brush.ConvertFromString('#89909C'); $mark.Width = 26; $mark.VerticalAlignment = 'Center'
+        [Windows.Controls.DockPanel]::SetDock($mark,'Left'); [void]$line.Children.Add($mark)
+        $info = New-Object Windows.Controls.StackPanel
+        $name = New-Text $label '#E7E8EC' 14; $name.FontWeight = 'SemiBold'
+        $detail = New-Text 'Ще не перевірено' '#89909C' 12
+        [void]$info.Children.Add($name); [void]$info.Children.Add($detail)
+        $link = New-Object Windows.Controls.Button
+        $link.Content = 'Перевірити оновлення ↗'; $link.Visibility = 'Collapsed'
+        $link.FontSize = 11.5; $link.Padding = '8,4'; $link.Margin = '8,0,0,0'; $link.VerticalAlignment = 'Center'
+        $link.Add_Click({ Start-Process explorer.exe $this.Tag })
+        [Windows.Controls.DockPanel]::SetDock($link,'Right'); [void]$line.Children.Add($link)
+        [void]$line.Children.Add($info)
+        $card = New-Object Windows.Controls.Border; $card.Background = $brush.ConvertFromString('#13161D'); $card.BorderBrush = $brush.ConvertFromString('#252A34'); $card.BorderThickness = '1'; $card.CornerRadius = '9'; $card.Padding = '10,7'; $card.Margin = '0,0,0,5'; $card.Child = $line
+        [void]$statusPanel.Children.Add($card)
+        $statusRows += @{ Mark=$mark; Detail=$detail; Label=$label; Link=$link }
+    }
+    $auditBtn.Add_Click({
+        $auditBtn.IsEnabled = $false; $auditBtn.Content = 'Перевіряю компоненти та драйвери…'
+        # даємо вікну перемалювати кнопку до того, як почнеться опитування системи
+        $win.Dispatcher.Invoke([Action]{}, [Windows.Threading.DispatcherPriority]::Render)
+        try {
+            $details = @(Get-SetupAudit)
+            for($i=0;$i -lt $statusRows.Count;$i++){
+                $d=$details[$i]; $row=$statusRows[$i]
+                switch($d.State){
+                    'ok' {$row.Mark.Text='✓';$color='#55D68B'}
+                    'partial' {$row.Mark.Text='●';$color='#F0A33A'}
+                    'bad' {$row.Mark.Text='✕';$color='#F06B72'}
+                    default {$row.Mark.Text='?';$color='#A78BFA'}
+                }
+                $row.Mark.Foreground=$brush.ConvertFromString($color); $row.Detail.Text=$d.Text; $row.Detail.Foreground=$brush.ConvertFromString('#A7AFBD')
+                $row.Link.Tag = $d.Url
+                $row.Link.Visibility = if ($d.Url) { 'Visible' } else { 'Collapsed' }
+            }
+            $installPanel.Visibility = 'Visible'
+            $script:SetupAuditCompleted = $true
+        } catch {
+            $failure = $_.Exception.Message
+            for($i=0;$i -lt $statusRows.Count;$i++){
+                $statusRows[$i].Mark.Text='?'
+                $statusRows[$i].Mark.Foreground=$brush.ConvertFromString('#A78BFA')
+                $statusRows[$i].Detail.Text="Не вдалося завершити перевірку: $failure"
+            }
+            $installPanel.Visibility = 'Visible'
+            $script:SetupAuditCompleted = $true
+        } finally { $auditBtn.IsEnabled=$true; $auditBtn.Content='Повторити перевірку' }
+    })
     foreach ($step in $SetupSteps) {
         $n = @(Get-SetupFiles $step).Count
         $row = New-Object Windows.Controls.DockPanel
@@ -477,13 +542,12 @@ function Show-Gui {
         $card.Background = $brush.ConvertFromString('#171A21'); $card.BorderBrush = $brush.ConvertFromString('#252A34')
         $card.BorderThickness = '1'; $card.CornerRadius = '14'; $card.Padding = '18,14'; $card.Margin = '0,0,0,10'
         $card.Child = $row
-        [void]$ui.SetupPanel.Children.Add($card)
+        [void]$installPanel.Children.Add($card)
     }
     $all = New-Object Windows.Controls.Button
     $all.Content = 'Виконати все по черзі'; $all.Background = $brush.ConvertFromString('#238B4A'); $all.HorizontalAlignment = 'Left'; $all.Margin = '0,4,0,0'
     $all.Add_Click({ & $runSetup @($SetupSteps | ForEach-Object { $_.K }) 'усі кроки першого старту' })
-    [void]$ui.SetupPanel.Children.Add($all)
-
+    [void]$installPanel.Children.Add($all)
     $script:PagesReady = $false
     $script:GuiCat = $categories[0]
     # порожні секції ховаються; під час пошуку всі розкриті
