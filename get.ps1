@@ -1,4 +1,4 @@
-﻿# irm https://raw.githubusercontent.com/GeHixgod/ApexTune/main/get.ps1 | iex
+# irm https://raw.githubusercontent.com/GeHixgod/ApexTune/main/get.ps1 | iex
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
@@ -6,7 +6,7 @@ $ErrorActionPreference = 'Stop'
 $Repo = 'GeHixgod/ApexTune'
 $Tag  = 'v2026.12.3'
 # SHA-256 файлу ApexTune.zip з цього релізу. Тег і суму записує Release.ps1.
-$ExpectedSha256 = 'EB9949B6F5F1E929638E652A957CC7C601D5FE492FC136EA7310236B7FDE4879'
+$ExpectedSha256 = 'CFDD54E287EF14C6DCBB90166CB196A6C05FAF7405E84251AA150ADF5E68398B'
 
 $dir = 'C:\ApexTune'
 $guid = [guid]::NewGuid().ToString('N')
