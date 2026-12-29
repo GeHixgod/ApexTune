@@ -41,6 +41,8 @@ function Invoke-Job([string]$File) {
         }
         'uninstall' { Uninstall-Apps @($job.Uninstall) }
         'cleanup'   { Remove-AllLeftovers @($job.Batch) }
+        'driversave' { Save-Drivers $job.Folder }
+        'driverload' { Restore-Drivers $job.Folder }
         'restore'   { Invoke-Restore $job.Backup }
         'revert'    { Invoke-Revert ([string[]]$job.Revert) }
         'apply' {

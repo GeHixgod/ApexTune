@@ -8,6 +8,7 @@
 4_GPU        Драйвер відеокарти. Назва файлу має містити nvcleanstall, nvidia, amd, radeon чи intel.
 5_DirectX    directx_Jun2010_redist.exe або розпакований DXSETUP.exe. Без нього пакет завантажиться з Microsoft.
 6_VCRedist   Visual C++ x86 та x64 у підпапках за роками. Відсутні пакети завантажаться з Microsoft.
+Drivers      Копія драйверів, яку зробив ApexTune. Повернути: «Після інсталяції», кнопка «Повернути драйвери».
 Downloads    Те, що ApexTune завантажив сам.
 
 Беріть файли лише з офіційних сайтів. Під час оновлення ApexTune ця папка не змінюється.

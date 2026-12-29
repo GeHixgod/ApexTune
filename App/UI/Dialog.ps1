@@ -40,8 +40,10 @@ function global:Show-Msg {
     $list = @()
     if ($Buttons -like 'Choice:*') {
         # довільні варіанти: 'Choice:AMD|Intel'; повертається назва варіанта або порожній рядок
-        foreach ($option in $Buttons.Substring(7) -split '\|') { $list += , @($option, $option) }
-        $list += , @('No', 'Пропустити')
+        # після «!» напис кнопки, яка нічого не вибирає: 'Choice:Оновити!Пізніше'
+        $options, $skip = $Buttons.Substring(7) -split '!', 2
+        foreach ($option in $options -split '\|') { $list += , @($option, $option) }
+        $list += , @('No', $(if ($skip) { $skip } else { 'Пропустити' }))
     }
     elseif ($Buttons -eq 'YesNo') { $list += , @('No', 'Ні'); $list += , @('Yes', 'Так') } else { $list += , @('OK', 'Гаразд') }
     foreach ($pair in $list) {

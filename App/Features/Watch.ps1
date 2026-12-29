@@ -66,7 +66,7 @@ $DiskCheck = {
     }
 }
 
-# Короткі попередження для бічної панелі
+# Короткі попередження про диски
 function Get-DiskWarnings($Data) {
     foreach ($d in $Data | Where-Object { $_.Kind -eq 'disk' -and $_.Health -in 'Warning', 'Unhealthy' }) { "Диск $($d.Name) може вийти з ладу. Скопіюйте важливі файли." }
     foreach ($v in $Data | Where-Object { $_.Kind -eq 'volume' -and $_.Name -eq $env:SystemDrive -and $_.Free / $_.Size -lt 0.1 }) { "На диску $($v.Name) лишилося $(Format-Size $v.Free)." }
