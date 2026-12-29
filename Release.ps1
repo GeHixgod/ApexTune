@@ -1,4 +1,4 @@
-﻿﻿# Збирання релізу ApexTune.
+﻿# Збирання релізу ApexTune.
 #   .\Release.ps1            зібрати dist\ApexTune.zip і записати його SHA-256 та тег у get.ps1
 #   .\Release.ps1 -Publish   те саме на GitHub: перевірити код, оновити main і створити реліз
 # Другий варіант запускає .github\workflows\release.yml, вручну він не потрібен.
