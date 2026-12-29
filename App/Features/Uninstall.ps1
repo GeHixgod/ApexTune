@@ -223,10 +223,31 @@ function Send-UninstallResult($App, [bool]$Removed, $Items, [string]$Note = '') 
     [Console]::Out.WriteLine("##U|$([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($json)))"); [Console]::Out.Flush()
 }
 
-function Uninstall-App($App) {
+# Видаляє вибрані програми одну за одною
+function Uninstall-Apps($Apps) {
     $script:LogPath = Join-Path $LogDir "ApexTune_uninstall_$(Get-Date -Format 'yyyyMMdd_HHmmss').txt"
+    $n = 0; $total = @($Apps).Count
+    foreach ($app in $Apps) {
+        if (-not (Wait-JobControl)) { break }
+        $label = "Видалення: $($app.DisplayName)"
+        [Console]::Out.WriteLine("##P|$n|$total|RUN|$label"); [Console]::Out.Flush()
+        Uninstall-App $app
+        $n++
+        [Console]::Out.WriteLine("##P|$n|$total|DONE|$label"); [Console]::Out.Flush()
+    }
+    foreach ($app in @($Apps) | Select-Object -Skip $n) { Send-UninstallResult $app $false @() 'Скасовано.' }
+}
+
+function Uninstall-App($App) {
     Log "> Видалення: $($App.DisplayName)" 'Cyan'
     try {
+        if ($App.Kind -eq 'store') {
+            # дані програми Windows прибирає разом із пакетом
+            Remove-AppxPackage -Package $App.Key -ErrorAction Stop
+            Log '    Програму видалено.' 'Green'
+            Send-UninstallResult $App $true @()
+            return
+        }
         $cmd = [Environment]::ExpandEnvironmentVariables($App.UninstallString).Trim()
         if ($App.WindowsInstaller -eq 1 -and $App.Key -match '\{[0-9A-Fa-f-]{36}\}$') { $exe = 'msiexec.exe'; $arg = "/x $($Matches[0])" }
         elseif ($cmd -match '^"([^"]+)"\s*(.*)$' -or $cmd -match '^(.+?\.exe)(?:\s+(.*))?$') { $exe = $Matches[1]; $arg = $Matches[2] }
@@ -260,6 +281,19 @@ function Uninstall-App($App) {
     }
 }
 
+function Export-RegKey([string]$Path, [string]$File) {
+    $null = & reg.exe export (Get-Item -LiteralPath $Path -ErrorAction Stop).Name $File /y 2>&1
+    if (-not (Test-Path -LiteralPath $File)) { throw 'не вдалося зберегти копію, тому нічого не видалено.' }
+}
+
+# Remove-ItemProperty сприймає дужки в назві як шаблон, тому напряму
+function Remove-RegValue([string]$Path, [string]$Name) {
+    $native = (Get-Item -LiteralPath $Path -ErrorAction Stop).Name
+    $hive = if ($native -like 'HKEY_CURRENT_USER\*') { [Microsoft.Win32.Registry]::CurrentUser } else { [Microsoft.Win32.Registry]::LocalMachine }
+    $key = $hive.OpenSubKey($native.Substring($native.IndexOf('\') + 1), $true)
+    try { $key.DeleteValue($Name, $true) } finally { $key.Close() }
+}
+
 # Переносить файл або папку в Кошик без власних вікон Windows
 function Move-ToRecycleBin([string]$Path) {
     if (-not ('ApexTune.Bin' -as [type])) {
@@ -277,13 +311,20 @@ namespace ApexTune { public static class Bin {
     if (Test-Path -LiteralPath $Path) { throw "файл зайнятий іншою програмою або немає доступу (код $code)." }
 }
 
-function Remove-Leftovers($App, $Chosen) {
+# $Batch: по одному @{ App; Items } на кожну видалену програму
+function Remove-AllLeftovers($Batch) {
     $script:LogPath = Join-Path $LogDir "ApexTune_uninstall_$(Get-Date -Format 'yyyyMMdd_HHmmss').txt"
+    $total = 0; foreach ($b in $Batch) { $total += @($b.Items).Count }
+    $n = 0
+    foreach ($b in $Batch) { Remove-Leftovers $b.App @($b.Items) $n $total; $n += @($b.Items).Count }
+}
+
+function Remove-Leftovers($App, $Chosen, [int]$Done, [int]$Total) {
     Log "> Залишки: $($App.DisplayName)" 'Cyan'
     # перевіряємо все ще раз: за цей час на ПК могла з'явитися інша програма
     $allowed = @(Find-Leftovers $App | ForEach-Object { "$($_.Kind)|$($_.Path)|$($_.Value)" })
     $backup = Join-Path $BackupRoot ("Uninstall_{0}_{1}" -f (Get-Date -Format 'yyyyMMdd_HHmmss'), ($App.DisplayName -replace '[^\p{L}\p{Nd}._-]+', '_'))
-    $n = 0; $total = @($Chosen).Count
+    $n = $Done
     foreach ($i in $Chosen) {
         if (-not (Wait-JobControl)) { break }
         $name = if ($i.Value) { "$($i.Path): $($i.Value)" } else { $i.Path }
@@ -302,15 +343,8 @@ function Remove-Leftovers($App, $Chosen) {
             } else {
                 $null = New-Item -ItemType Directory -Path $backup -Force
                 $file = Join-Path $backup ("{0:00}.reg" -f ($n + 1))
-                $native = (Get-Item -LiteralPath $i.Path -ErrorAction Stop).Name
-                $null = & reg.exe export $native $file /y 2>&1
-                if (-not (Test-Path -LiteralPath $file)) { throw 'не вдалося зберегти копію, тому ключ не видалено.' }
-                if ($i.Kind -eq 'regvalue') {
-                    # Remove-ItemProperty сприймає дужки в назві як шаблон, тому напряму
-                    $hive = if ($native -like 'HKEY_CURRENT_USER\*') { [Microsoft.Win32.Registry]::CurrentUser } else { [Microsoft.Win32.Registry]::LocalMachine }
-                    $key = $hive.OpenSubKey($native.Substring($native.IndexOf('\') + 1), $true)
-                    try { $key.DeleteValue($i.Value, $true) } finally { $key.Close() }
-                }
+                Export-RegKey $i.Path $file
+                if ($i.Kind -eq 'regvalue') { Remove-RegValue $i.Path $i.Value }
                 else { Remove-Item -LiteralPath $i.Path -Recurse -Force -ErrorAction Stop }
                 Log "    Видалено з реєстру: $name. Копія: $file" 'Green'
             }
@@ -349,54 +383,106 @@ function Show-Leftovers([string]$Name, $Found) {
     return @($checks | Where-Object { $_.IsChecked } | ForEach-Object { $_.Tag })
 }
 
+# Програми з Microsoft Store, які мають ярлик у «Пуску». Складники Windows і бібліотеки сюди не потрапляють
+$StoreScan = {
+    param($InfoCode)
+    $info = [scriptblock]::Create($InfoCode)
+    $titles = @{}
+    foreach ($s in @(Get-StartApps -ErrorAction SilentlyContinue)) { if ([string]$s.AppID -match '^([^!\\]+)!') { if (-not $titles[$Matches[1]]) { $titles[$Matches[1]] = [string]$s.Name } } }
+    foreach ($p in @(Get-AppxPackage -ErrorAction SilentlyContinue)) {
+        if ($p.IsFramework -or $p.NonRemovable -or $p.IsResourcePackage -or [string]$p.SignatureKind -eq 'System' -or -not $titles[$p.PackageFamilyName]) { continue }
+        # без них не працюють сам магазин, winget і захист Windows
+        if ($p.Name -in 'Microsoft.WindowsStore', 'Microsoft.StorePurchaseApp', 'Microsoft.DesktopAppInstaller', 'Microsoft.SecHealthUI') { continue }
+        $about = & $info $p
+        [pscustomobject]@{ Kind = 'store'; DisplayName = $titles[$p.PackageFamilyName]; Publisher = $about.Company; DisplayVersion = [string]$p.Version; Logo = $about.Logo; Key = [string]$p.PackageFullName }
+    }
+}
+
+# Що запам'ятати про програму для фонового завдання
+function ConvertTo-UninstallJob($App) {
+    if ($App.Kind -eq 'store') { return @{ Kind = 'store'; DisplayName = [string]$App.DisplayName; Publisher = [string]$App.Publisher; Key = [string]$App.Key } }
+    return @{
+        Kind = 'win'; DisplayName = [string]$App.DisplayName; Publisher = [string]$App.Publisher; Key = [string]$App.PSPath; UninstallString = [string]$App.UninstallString
+        DisplayIcon = [string]$App.DisplayIcon; InstallLocation = [string]$App.InstallLocation; WindowsInstaller = [int]$App.WindowsInstaller
+    }
+}
+
+$script:AskUninstall = {
+    param($Apps)
+    if (-not $script:StartGuiJob -or -not @($Apps).Count) { return }
+    $names = @($Apps | ForEach-Object { $_.DisplayName })
+    $text = if ($names.Count -eq 1) { "Видалити «$($names[0])»?" } else { "Видалити програми: $($names.Count)?`n`n•  $($names -join "`n•  ")" }
+    $classic = @($Apps | Where-Object { $_.Kind -ne 'store' }).Count
+    if ($classic) { $text += "`n`nСпершу $(if ($names.Count -eq 1) { 'відкриється деінсталятор самої програми' } else { 'по черзі відкриються деінсталятори самих програм' }). Потім ApexTune знайде залишки й спитає, що з них прибрати." }
+    if ($classic -lt $names.Count) { $text += "`n`nПрограми з Microsoft Store видаляються одразу, разом із їхніми даними." }
+    $icon = 'Question'
+    if (@($names | Where-Object { $_ -match '(?i)Visual C\+\+|\.NET|WebView2|DirectX|Runtime|Driver|драйвер' }).Count) { $text += "`n`nСеред вибраного є компонент, потрібний іншим програмам. Без нього вони можуть не запускатися."; $icon = 'Warning' }
+    if ((Show-Msg $text 'ApexTune' 'YesNo' $icon) -ne 'Yes') { return }
+    & $script:StartGuiJob @{ Action = 'uninstall'; Uninstall = @($Apps | ForEach-Object { ConvertTo-UninstallJob $_ }) }
+}
+
+$script:LoadImage = {
+    param([string]$Path)
+    $image = New-Object Windows.Media.Imaging.BitmapImage
+    $image.BeginInit(); $image.CacheOption = 'OnLoad'; $image.DecodePixelWidth = 56; $image.UriSource = [uri]$Path; $image.EndInit()
+    return $image
+}
+
+$script:UpdateUninstall = {
+    $n = @($script:InstalledChecks | Where-Object { $_.IsChecked }).Count
+    $script:UninstallBtn.Content = if ($n) { "Видалити вибрані ($n)" } else { 'Видалити вибрані' }
+    $script:UninstallBtn.IsEnabled = $n -gt 0
+    $script:UninstallNone.IsEnabled = $n -gt 0
+}
+
+function New-InstalledCard($Panel, $app) {
+    $row = New-Object Windows.Controls.DockPanel
+    $check = New-Object Windows.Controls.CheckBox
+    $check.Style = $Panel.FindResource('PlainCheck'); $check.VerticalAlignment = 'Center'; $check.Margin = '0,0,6,0'; $check.Tag = $app
+    [Windows.Automation.AutomationProperties]::SetName($check, "Вибрати $($app.DisplayName)")
+    $check.Add_Checked($script:UpdateUninstall); $check.Add_Unchecked($script:UpdateUninstall)
+    [void]$row.Children.Add($check)
+    $icon = New-IconTile $app.DisplayName $null
+    $icon.VerticalAlignment = 'Center'
+    [void]$row.Children.Add($icon)
+    $script:IconQueue.Enqueue(@{ Row = $row; App = $app })
+    $btn = New-Object Windows.Controls.Button
+    $btn.Content = 'Видалити'; $btn.FontSize = 12.5; $btn.Padding = '12,6'; $btn.Margin = '12,0,0,0'; $btn.VerticalAlignment = 'Center'; $btn.Tag = $app
+    [Windows.Automation.AutomationProperties]::SetName($btn, "Видалити $($app.DisplayName)")
+    [Windows.Controls.DockPanel]::SetDock($btn, 'Right')
+    $btn.Add_Click({ & $script:AskUninstall @($this.Tag) })
+    [void]$row.Children.Add($btn)
+    $info = New-Object Windows.Controls.StackPanel
+    $info.VerticalAlignment = 'Center'
+    $name = New-Object Windows.Controls.TextBlock
+    $name.Text = $app.DisplayName; $name.FontSize = 14.5; $name.TextTrimming = 'CharacterEllipsis'
+    $detail = New-Object Windows.Controls.TextBlock
+    $size = if ($app.EstimatedSize -as [long]) { Format-Size ([long]$app.EstimatedSize * 1KB) } else { '' }
+    $detail.Text = @($app.Publisher, $app.DisplayVersion, $size | Where-Object { $_ }) -join '  ·  '
+    $detail.FontSize = 12; $detail.Foreground = '#9BA3AE'; $detail.TextTrimming = 'CharacterEllipsis'; $detail.Margin = '0,2,0,0'
+    [void]$info.Children.Add($name); [void]$info.Children.Add($detail)
+    [void]$row.Children.Add($info)
+    $card = New-Object Windows.Controls.Border
+    $card.Background = '#17191C'; $card.BorderBrush = '#24272C'; $card.BorderThickness = '1'; $card.CornerRadius = '10'; $card.Padding = '14,9'; $card.Margin = '0,0,0,4'
+    $card.Child = $row; $card.Tag = "$($app.DisplayName) $($app.Publisher)"
+    $script:InstalledCards += $card; $script:InstalledChecks += $check
+    return $card
+}
+
 function Show-InstalledPage($Panel) {
     if ($script:IconTimer) { $script:IconTimer.Stop() }
     $Panel.Children.Clear()
-    $script:InstalledCards = @(); $script:IconQueue = New-Object Collections.Queue
+    $script:InstalledCards = @(); $script:InstalledChecks = @(); $script:StoreHead = $null; $script:IconQueue = New-Object Collections.Queue
     $list = @(Get-InstalledApps)
     $note = New-Object Windows.Controls.TextBlock
-    $note.Text = "Програм на ПК: $($list.Count). Видаляє їх власний деінсталятор, а потім ApexTune покаже залишки й спитає, що з них прибрати."
+    $note.Text = "Програм: $($list.Count). Шукаю програми з Microsoft Store…"
     $note.TextWrapping = 'Wrap'; $note.FontSize = 13; $note.Foreground = '#9BA3AE'; $note.Margin = '0,0,0,10'
     [void]$Panel.Children.Add($note)
-    foreach ($app in $list) {
-        $row = New-Object Windows.Controls.DockPanel
-        $icon = New-IconTile $app.DisplayName $null
-        $icon.VerticalAlignment = 'Center'
-        [void]$row.Children.Add($icon)
-        $script:IconQueue.Enqueue(@{ Row = $row; App = $app })
-        $btn = New-Object Windows.Controls.Button
-        $btn.Content = 'Видалити'; $btn.FontSize = 12.5; $btn.Padding = '12,6'; $btn.Margin = '12,0,0,0'; $btn.VerticalAlignment = 'Center'; $btn.Tag = $app
-        [Windows.Automation.AutomationProperties]::SetName($btn, "Видалити $($app.DisplayName)")
-        [Windows.Controls.DockPanel]::SetDock($btn, 'Right')
-        $btn.Add_Click({
-            if (-not $script:StartGuiJob) { return }
-            $a = $this.Tag
-            $text = "Видалити «$($a.DisplayName)»?`n`nСпершу відкриється деінсталятор самої програми. Коли він закінчить, ApexTune знайде залишки й спитає, що з них прибрати."
-            $icon = 'Question'
-            if ($a.DisplayName -match '(?i)Visual C\+\+|\.NET|WebView2|DirectX|Runtime|Driver|драйвер') { $text += "`n`nСхоже, це компонент, потрібний іншим програмам. Без нього вони можуть не запускатися."; $icon = 'Warning' }
-            if ((Show-Msg $text 'ApexTune' 'YesNo' $icon) -ne 'Yes') { return }
-            & $script:StartGuiJob @{ Action = 'uninstall'; Uninstall = @{
-                DisplayName = [string]$a.DisplayName; Publisher = [string]$a.Publisher; Key = [string]$a.PSPath; UninstallString = [string]$a.UninstallString
-                DisplayIcon = [string]$a.DisplayIcon; InstallLocation = [string]$a.InstallLocation; WindowsInstaller = [int]$a.WindowsInstaller
-            } }
-        })
-        [void]$row.Children.Add($btn)
-        $info = New-Object Windows.Controls.StackPanel
-        $info.VerticalAlignment = 'Center'
-        $name = New-Object Windows.Controls.TextBlock
-        $name.Text = $app.DisplayName; $name.FontSize = 14.5; $name.TextTrimming = 'CharacterEllipsis'
-        $detail = New-Object Windows.Controls.TextBlock
-        $size = if ($app.EstimatedSize -as [long]) { Format-Size ([long]$app.EstimatedSize * 1KB) } else { '' }
-        $detail.Text = @($app.Publisher, $app.DisplayVersion, $size | Where-Object { $_ }) -join '  ·  '
-        $detail.FontSize = 12; $detail.Foreground = '#9BA3AE'; $detail.TextTrimming = 'CharacterEllipsis'; $detail.Margin = '0,2,0,0'
-        [void]$info.Children.Add($name); [void]$info.Children.Add($detail)
-        [void]$row.Children.Add($info)
-        $card = New-Object Windows.Controls.Border
-        $card.Background = '#17191C'; $card.BorderBrush = '#24272C'; $card.BorderThickness = '1'; $card.CornerRadius = '10'; $card.Padding = '14,9'; $card.Margin = '0,0,0,4'
-        $card.Child = $row; $card.Tag = "$($app.DisplayName) $($app.Publisher)"
-        $script:InstalledCards += $card
-        [void]$Panel.Children.Add($card)
-    }
+    foreach ($app in $list) { [void]$Panel.Children.Add((New-InstalledCard $Panel $app)) }
+    $store = New-Object Windows.Controls.StackPanel
+    [void]$Panel.Children.Add($store)
+    $script:InstalledView = @{ Panel = $Panel; Note = $note; Store = $store; Count = $list.Count }
+    & $script:UpdateUninstall
     # значки читаються з файлів програм, тому з'являються вже після списку
     $script:IconTimer = New-Object Windows.Threading.DispatcherTimer([Windows.Threading.DispatcherPriority]::Background)
     $script:IconTimer.Interval = [TimeSpan]::FromMilliseconds(15)
@@ -404,14 +490,30 @@ function Show-InstalledPage($Panel) {
         if (-not $script:IconQueue.Count) { $this.Stop(); return }
         $q = $script:IconQueue.Dequeue()
         try {
-            $source = Get-LocalIcon $q.App
-            if ($source) { $new = New-IconTile $q.App.DisplayName $source; $new.VerticalAlignment = 'Center'; $q.Row.Children.RemoveAt(0); $q.Row.Children.Insert(0, $new) }
+            $source = if ($q.App.Kind -eq 'store') { if ($q.App.Logo) { & $script:LoadImage $q.App.Logo } } else { Get-LocalIcon $q.App }
+            if ($source) { $new = New-IconTile $q.App.DisplayName $source; $new.VerticalAlignment = 'Center'; $q.Row.Children.RemoveAt(1); $q.Row.Children.Insert(1, $new) }
         } catch { }
     })
     $script:IconTimer.Start()
+    Start-Background $StoreScan @($PackageInfo.ToString()) {
+        param($Result)
+        $view = $script:InstalledView
+        # сторінку вже побудовано заново: результат стосується старої
+        if ($view.Done -or -not $view.Panel.Children.Contains($view.Store)) { return }
+        $view.Done = $true
+        $view.Note.Text = "Програм: $($view.Count), з Microsoft Store: $($Result.Count)."
+        if (-not $Result.Count) { return }
+        $script:StoreHead = New-Object Windows.Controls.TextBlock
+        $script:StoreHead.Text = 'Microsoft Store'; $script:StoreHead.FontWeight = 'SemiBold'; $script:StoreHead.FontSize = 14; $script:StoreHead.Foreground = '#C9CED6'; $script:StoreHead.Margin = '4,14,0,8'
+        [void]$view.Store.Children.Add($script:StoreHead)
+        foreach ($app in $Result | Sort-Object DisplayName) { [void]$view.Store.Children.Add((New-InstalledCard $view.Panel $app)) }
+        if ($script:FilterInstalled) { & $script:FilterInstalled }
+        $script:IconTimer.Start()
+    }
 }
 
 function Select-InstalledCards([string]$Query) {
+    if ($script:StoreHead) { $script:StoreHead.Visibility = if ($Query) { 'Collapsed' } else { 'Visible' } }
     $shown = 0
     foreach ($c in $script:InstalledCards) {
         $ok = -not $Query -or $c.Tag.IndexOf($Query, [StringComparison]::CurrentCultureIgnoreCase) -ge 0

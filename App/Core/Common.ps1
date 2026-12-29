@@ -123,7 +123,7 @@ $FolderSize = {
     param([string[]]$Paths)
     [long]$sum = 0
     $stack = New-Object 'Collections.Generic.Stack[string]'
-    foreach ($p in $Paths) { $stack.Push($p) }
+    foreach ($p in $Paths) { if ([IO.File]::Exists($p)) { $sum += (New-Object IO.FileInfo($p)).Length } else { $stack.Push($p) } }
     while ($stack.Count) {
         try {
             foreach ($e in (New-Object IO.DirectoryInfo($stack.Pop())).EnumerateFileSystemInfos()) {
@@ -143,15 +143,39 @@ function Format-Size([long]$Bytes) {
     return '{0:0} КБ' -f [Math]::Ceiling($Bytes / 1KB)
 }
 
-function Clear-Folders([string]$Key) {
-    $folders = @(Get-CleanFolders $Key)
-    $before = Get-FolderSize $folders
-    foreach ($f in $folders) {
-        # файли ApexTune_* потрібні самому завданню, яке зараз виконується
-        Get-ChildItem -LiteralPath $f -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -notlike 'ApexTune_*' } |
-            Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+# Що саме можна видалити в цих папках. У Temp лишаємо все, що створювали чи змінювали
+# за останню добу: це можуть бути файли встановлення, яке чекає на перезавантаження.
+$CleanTargets = {
+    param([string[]]$Folders, [int]$Hours)
+    $since = (Get-Date).AddHours(-$Hours)
+    foreach ($folder in $Folders) {
+        foreach ($item in @(Get-ChildItem -LiteralPath $folder -Force -ErrorAction SilentlyContinue)) {
+            # ApexTune_*: файли завдання, яке зараз виконується. Посилання на інші місця не чіпаємо
+            if ($item.Name -like 'ApexTune_*' -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { continue }
+            if ($Hours) {
+                if ($item.LastWriteTime -gt $since -or $item.CreationTime -gt $since) { continue }
+                if ($item.PSIsContainer) {
+                    $fresh = $false
+                    try {
+                        foreach ($e in $item.EnumerateFileSystemInfos('*', [IO.SearchOption]::AllDirectories)) {
+                            if ($e.LastWriteTime -gt $since -or $e.CreationTime -gt $since) { $fresh = $true; break }
+                        }
+                    } catch { $fresh = $true }
+                    if ($fresh) { continue }
+                }
+            }
+            $item.FullName
+        }
     }
-    $left = Get-FolderSize $folders
+}
+$CleanHours = @{ CLEAN = 24; CLEANPLUS = 0 }
+
+function Clear-Folders([string]$Key) {
+    $targets = @(& $CleanTargets @(Get-CleanFolders $Key) $CleanHours[$Key])
+    if (-not $targets.Count) { $script:StepInfo = 'Немає чого видаляти.'; Log "    $($script:StepInfo)" 'Green'; return }
+    $before = Get-FolderSize $targets
+    foreach ($t in $targets) { Remove-Item -LiteralPath $t -Recurse -Force -ErrorAction SilentlyContinue }
+    $left = Get-FolderSize @($targets | Where-Object { Test-Path -LiteralPath $_ })
     $script:StepInfo = "Звільнено $(Format-Size ([Math]::Max(0, $before - $left)))."
     if ($left -gt 1MB) { $script:StepInfo += " Ще $(Format-Size $left) зайняті програмами, які зараз працюють." }
     Log "    $($script:StepInfo)" 'Green'

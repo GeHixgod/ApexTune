@@ -29,7 +29,7 @@ function New-StartupEntry([string]$Name, [string]$Command, [string]$Path, [strin
     return @{
         Kind = 'run'; Name = $Name; Command = $Command; Path = $Path; Exists = $exists; Company = $company
         Enabled = -not ($bytes -is [byte[]] -and $bytes.Length -and ($bytes[0] -band 1)); Locked = $false
-        Key = $Approved; Value = $ValueName
+        Key = $Approved; Value = $ValueName; Source = ''
     }
 }
 
@@ -45,7 +45,8 @@ function Get-StartupEntries {
         foreach ($name in $key.GetValueNames()) {
             $command = [string]$key.GetValue($name)
             if (-not $name -or -not $command.Trim()) { continue }
-            New-StartupEntry $name $command (Get-StartupTarget $command) $src.Ok $name
+            $entry = New-StartupEntry $name $command (Get-StartupTarget $command) $src.Ok $name
+            $entry.Source = $src.Run; $entry
         }
     }
     $shell = $null
@@ -63,10 +64,65 @@ function Get-StartupEntries {
                     if ($target) { $path = $target }
                 } catch { }
             }
-            New-StartupEntry $file.BaseName $file.FullName $path $src.Ok $file.Name
+            $entry = New-StartupEntry $file.BaseName $file.FullName $path $src.Ok $file.Name
+            $entry.Source = $file.FullName; $entry
         }
     }
     Get-StoreStartup
+}
+
+# Назва, видавець і значок програми з Microsoft Store. Блок потрібен і фоновому пошуку в «Програмах»
+$PackageInfo = {
+    param($Package)
+    $name = ''; $company = ''; $logo = ''
+    try {
+        [xml]$manifest = Get-Content -LiteralPath (Join-Path $Package.InstallLocation 'AppxManifest.xml') -Raw -Encoding UTF8 -ErrorAction Stop
+        $p = $manifest.Package.Properties
+        if ([string]$p.DisplayName -notlike 'ms-resource:*') { $name = [string]$p.DisplayName }
+        if ([string]$p.PublisherDisplayName -notlike 'ms-resource:*') { $company = [string]$p.PublisherDisplayName }
+        $base = Join-Path $Package.InstallLocation ([string]$p.Logo)
+        $logo = Get-ChildItem -Path (Join-Path (Split-Path $base) "$([IO.Path]::GetFileNameWithoutExtension($base))*.png") -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+    } catch { }
+    [pscustomobject]@{ Name = $name; Company = $company; Logo = [string]$logo }
+}
+
+# Завдання Планувальника, які запускають програми під час входу. Власні завдання Windows не показуємо
+$TaskScan = {
+    foreach ($t in @(Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskPath -notlike '\Microsoft\*' -and $_.TaskName -notlike 'ApexTune*' })) {
+        if (-not @($t.Triggers | Where-Object { $_.CimClass.CimClassName -eq 'MSFT_TaskLogonTrigger' }).Count) { continue }
+        $a = $t.Actions | Where-Object { $_.Execute } | Select-Object -First 1
+        if (-not $a) { continue }
+        [pscustomobject]@{ Name = [string]$t.TaskName; Folder = [string]$t.TaskPath; Execute = [string]$a.Execute; Arguments = [string]$a.Arguments; Enabled = [string]$t.State -ne 'Disabled' }
+    }
+}
+
+function New-TaskEntry($Task) {
+    $path = Get-StartupTarget $(if ($Task.Execute -match '^"') { $Task.Execute } else { "`"$($Task.Execute)`"" })
+    $entry = New-StartupEntry $Task.Name "$($Task.Execute) $($Task.Arguments)".Trim() $path 'HKCU:\Software\ApexTune-none' ''
+    $entry.Name = $Task.Name -replace '[-_ ]?(\{[0-9A-Fa-f-]{36}\}|S-1-5-21[-\d]+)', ''
+    $entry.Kind = 'task'; $entry.Enabled = [bool]$Task.Enabled; $entry.Source = $Task.Folder; $entry.Value = $Task.Name
+    return $entry
+}
+
+# Прибрати можна лише запис, файла якого точно немає: диск на місці, а файл зник.
+# Папку Windows пропускаємо: 32-розрядні програми бачать там інші файли
+function Test-DeadEntry($Entry) {
+    return $Entry.Kind -ne 'store' -and -not $Entry.Exists -and $Entry.Source -and $Entry.Path -match '^([A-Za-z]:\\)' -and (Test-Path -LiteralPath $Matches[1]) -and
+        $Entry.Path -notlike "$env:SystemRoot\*"
+}
+
+function Remove-StartupEntry($Entry) {
+    if ($Entry.Kind -eq 'run' -and $Entry.Source -notlike 'HK*') { Move-ToRecycleBin $Entry.Source; return }
+    $dir = Join-Path $BackupRoot ("Startup_{0}" -f (Get-Date -Format 'yyyyMMdd_HHmmss_fff'))
+    $null = New-Item -ItemType Directory -Path $dir -Force -ErrorAction Stop
+    if ($Entry.Kind -eq 'task') {
+        Export-ScheduledTask -TaskName $Entry.Value -TaskPath $Entry.Source -ErrorAction Stop | Set-Content -LiteralPath (Join-Path $dir 'task.xml') -Encoding Unicode -ErrorAction Stop
+        Unregister-ScheduledTask -TaskName $Entry.Value -TaskPath $Entry.Source -Confirm:$false -ErrorAction Stop
+        return
+    }
+    Export-RegKey $Entry.Source (Join-Path $dir 'run.reg')
+    Remove-RegValue $Entry.Source $Entry.Value
+    if (Test-Path -LiteralPath $Entry.Key) { try { Remove-RegValue $Entry.Key $Entry.Value } catch { } }
 }
 
 # Програми з Microsoft Store. State: 0 і 1 вимкнено, 2 увімкнено, 3 і 4 вирішує політика
@@ -85,15 +141,8 @@ function Get-StoreStartup {
         $package = $packages[$t.Family]
         # запис лишився від видаленої програми
         if (-not $package) { continue }
-        $name = ''; $company = ''; $logo = ''
-        try {
-            [xml]$manifest = Get-Content -LiteralPath (Join-Path $package.InstallLocation 'AppxManifest.xml') -Raw -Encoding UTF8 -ErrorAction Stop
-            $p = $manifest.Package.Properties
-            if ([string]$p.DisplayName -notlike 'ms-resource:*') { $name = [string]$p.DisplayName }
-            if ([string]$p.PublisherDisplayName -notlike 'ms-resource:*') { $company = [string]$p.PublisherDisplayName }
-            $base = Join-Path $package.InstallLocation ([string]$p.Logo)
-            $logo = Get-ChildItem -Path (Join-Path (Split-Path $base) "$([IO.Path]::GetFileNameWithoutExtension($base))*.png") -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
-        } catch { }
+        $about = & $PackageInfo $package
+        $name = $about.Name; $company = $about.Company; $logo = $about.Logo
         if (-not $name) { $name = ([string]$package.Name -split '\.')[-1] }
         @{
             Kind = 'store'; Name = $name; Command = 'Microsoft Store'; Path = [string]$logo; Exists = $true; Company = $company
@@ -103,7 +152,10 @@ function Get-StoreStartup {
 }
 
 function Set-StartupEntry($Entry, [bool]$On) {
-    if ($Entry.Kind -eq 'store') {
+    if ($Entry.Kind -eq 'task') {
+        if ($On) { $null = Enable-ScheduledTask -TaskName $Entry.Value -TaskPath $Entry.Source -ErrorAction Stop }
+        else { $null = Disable-ScheduledTask -TaskName $Entry.Value -TaskPath $Entry.Source -ErrorAction Stop }
+    } elseif ($Entry.Kind -eq 'store') {
         $null = New-ItemProperty -LiteralPath $Entry.Key -Name 'State' -PropertyType DWord -Value $(if ($On) { 2 } else { 1 }) -Force -ErrorAction Stop
     } else {
         if (-not (Test-Path -LiteralPath $Entry.Key)) { $null = New-Item -Path $Entry.Key -Force -ErrorAction Stop }
@@ -133,6 +185,64 @@ function Update-StartupSummary {
     $script:StartupText.Text = if ($script:StartupList.Count) { "Увімкнено $on з $($script:StartupList.Count). Зміни зберігаються одразу й діють з наступного входу в Windows." } else { 'Програм в автозавантаженні немає.' }
 }
 
+function New-StartupCard($Window, $Entry) {
+    $row = New-Object Windows.Controls.DockPanel
+    $icon = New-IconTile $Entry.Name (Get-StartupIcon $Entry)
+    $icon.VerticalAlignment = 'Center'
+    [void]$row.Children.Add($icon)
+    $toggle = New-Object Windows.Controls.CheckBox
+    $toggle.Style = $Window.FindResource('Switch')
+    $toggle.IsChecked = $Entry.Enabled; $toggle.IsEnabled = -not $Entry.Locked; $toggle.Tag = $Entry
+    $toggle.Content = if ($Entry.Enabled) { 'Увімкнено' } else { 'Вимкнено' }
+    [Windows.Automation.AutomationProperties]::SetName($toggle, $Entry.Name)
+    [Windows.Controls.DockPanel]::SetDock($toggle, 'Right')
+    $toggle.Add_Click({
+        $on = [bool]$this.IsChecked
+        try { Set-StartupEntry $this.Tag $on }
+        catch {
+            $this.IsChecked = -not $on
+            (Show-Msg "Не вдалося змінити «$($this.Tag.Name)»: $($_.Exception.Message)" 'ApexTune' 'OK' 'Error') | Out-Null
+            return
+        }
+        $this.Content = if ($on) { 'Увімкнено' } else { 'Вимкнено' }
+        Update-StartupSummary
+    })
+    [void]$row.Children.Add($toggle)
+    if (Test-DeadEntry $Entry) {
+        $drop = New-Object Windows.Controls.Button
+        $drop.Content = 'Прибрати'; $drop.FontSize = 12.5; $drop.Padding = '12,6'; $drop.Margin = '12,0,16,0'; $drop.VerticalAlignment = 'Center'; $drop.Tag = $Entry
+        [Windows.Automation.AutomationProperties]::SetName($drop, "Прибрати запис $($Entry.Name)")
+        [Windows.Controls.DockPanel]::SetDock($drop, 'Right')
+        $drop.Add_Click({
+            $e = $this.Tag
+            if ((Show-Msg "Прибрати «$($e.Name)» з автозавантаження? Файла, який запускає цей запис, уже немає:`n$($e.Path)`n`nКопія запису збережеться." 'ApexTune' 'YesNo' 'Question') -ne 'Yes') { return }
+            try { Remove-StartupEntry $e }
+            catch { (Show-Msg "Не вдалося прибрати запис: $($_.Exception.Message)" 'ApexTune' 'OK' 'Error') | Out-Null; return }
+            Show-StartupPage $script:StartupView.Window $script:StartupView.Panel
+        })
+        [void]$row.Children.Add($drop)
+    }
+    $info = New-Object Windows.Controls.StackPanel
+    $info.VerticalAlignment = 'Center'
+    $name = New-Object Windows.Controls.TextBlock
+    $name.Text = $Entry.Name; $name.FontSize = 14.5; $name.TextTrimming = 'CharacterEllipsis'
+    $detail = New-Object Windows.Controls.TextBlock
+    $where = if ($Entry.Path -and $Entry.Kind -eq 'run') { $Entry.Path } else { $Entry.Command }
+    $parts = @($Entry.Company, $where | Where-Object { $_ })
+    if ($Entry.Locked) { $parts = @('Керується політикою') + $parts }
+    if (-not $Entry.Exists) { $parts = @('Файл не знайдено') + $parts }
+    $detail.Text = $parts -join '  ·  '
+    $detail.FontSize = 12; $detail.TextTrimming = 'CharacterEllipsis'; $detail.Margin = '0,2,12,0'
+    $detail.Foreground = if ($Entry.Exists) { '#9BA3AE' } else { '#F0C674' }
+    $detail.ToolTip = $Entry.Command
+    [void]$info.Children.Add($name); [void]$info.Children.Add($detail)
+    [void]$row.Children.Add($info)
+    $card = New-Object Windows.Controls.Border
+    $card.Background = '#17191C'; $card.BorderBrush = '#24272C'; $card.BorderThickness = '1'; $card.CornerRadius = '10'; $card.Padding = '14,10'; $card.Margin = '0,0,0,4'
+    $card.Child = $row
+    return $card
+}
+
 function Show-StartupPage($Window, $Panel) {
     Add-Type -AssemblyName System.Drawing
     $Panel.Children.Clear()
@@ -141,52 +251,28 @@ function Show-StartupPage($Window, $Panel) {
     [void]$Panel.Children.Add($script:StartupText)
     try { $script:StartupList = @(Get-StartupEntries | Sort-Object @{ Expression = { -not $_.Enabled } }, @{ Expression = { $_.Name } }) }
     catch { $script:StartupList = @(); $script:StartupText.Text = "Не вдалося прочитати автозавантаження: $($_.Exception.Message)"; return }
-    foreach ($entry in $script:StartupList) {
-        $row = New-Object Windows.Controls.DockPanel
-        $icon = New-IconTile $entry.Name (Get-StartupIcon $entry)
-        $icon.VerticalAlignment = 'Center'
-        [void]$row.Children.Add($icon)
-        $toggle = New-Object Windows.Controls.CheckBox
-        $toggle.Style = $Window.FindResource('Switch')
-        $toggle.IsChecked = $entry.Enabled; $toggle.IsEnabled = -not $entry.Locked; $toggle.Tag = $entry
-        $toggle.Content = if ($entry.Enabled) { 'Увімкнено' } else { 'Вимкнено' }
-        [Windows.Automation.AutomationProperties]::SetName($toggle, $entry.Name)
-        [Windows.Controls.DockPanel]::SetDock($toggle, 'Right')
-        $toggle.Add_Click({
-            $on = [bool]$this.IsChecked
-            try { Set-StartupEntry $this.Tag $on }
-            catch {
-                $this.IsChecked = -not $on
-                (Show-Msg "Не вдалося змінити «$($this.Tag.Name)»: $($_.Exception.Message)" 'ApexTune' 'OK' 'Error') | Out-Null
-                return
-            }
-            $this.Content = if ($on) { 'Увімкнено' } else { 'Вимкнено' }
-            Update-StartupSummary
-        })
-        [void]$row.Children.Add($toggle)
-        $info = New-Object Windows.Controls.StackPanel
-        $info.VerticalAlignment = 'Center'
-        $name = New-Object Windows.Controls.TextBlock
-        $name.Text = $entry.Name; $name.FontSize = 14.5; $name.TextTrimming = 'CharacterEllipsis'
-        $detail = New-Object Windows.Controls.TextBlock
-        $where = if ($entry.Path -and $entry.Kind -eq 'run') { $entry.Path } else { $entry.Command }
-        $parts = @($entry.Company, $where | Where-Object { $_ })
-        if ($entry.Locked) { $parts = @('Керується політикою') + $parts }
-        if (-not $entry.Exists) { $parts = @('Файл не знайдено') + $parts }
-        $detail.Text = $parts -join '  ·  '
-        $detail.FontSize = 12; $detail.TextTrimming = 'CharacterEllipsis'; $detail.Margin = '0,2,12,0'
-        $detail.Foreground = if ($entry.Exists) { '#9BA3AE' } else { '#F0C674' }
-        $detail.ToolTip = $entry.Command
-        [void]$info.Children.Add($name); [void]$info.Children.Add($detail)
-        [void]$row.Children.Add($info)
-        $card = New-Object Windows.Controls.Border
-        $card.Background = '#17191C'; $card.BorderBrush = '#24272C'; $card.BorderThickness = '1'; $card.CornerRadius = '10'; $card.Padding = '14,10'; $card.Margin = '0,0,0,4'
-        $card.Child = $row
-        [void]$Panel.Children.Add($card)
-    }
+    foreach ($entry in $script:StartupList) { [void]$Panel.Children.Add((New-StartupCard $Window $entry)) }
+    $tasks = New-Object Windows.Controls.StackPanel
+    [void]$Panel.Children.Add($tasks)
+    $script:StartupView = @{ Window = $Window; Panel = $Panel; Tasks = $tasks }
     $open = New-Object Windows.Controls.Button
     $open.Content = 'Відкрити в налаштуваннях Windows ↗'; $open.Background = 'Transparent'; $open.HorizontalAlignment = 'Left'; $open.Margin = '0,8,0,0'
     $open.Add_Click({ Start-Process 'ms-settings:startupapps' })
     [void]$Panel.Children.Add($open)
     Update-StartupSummary
+    # Планувальник відповідає повільно, тому його завдання з'являються трохи згодом
+    Start-Background $TaskScan @() {
+        param($Result)
+        $view = $script:StartupView
+        if (-not $Result.Count -or $view.Done -or -not $view.Panel.Children.Contains($view.Tasks)) { return }
+        $view.Done = $true
+        $head = New-Object Windows.Controls.TextBlock
+        $head.Text = 'Завдання Планувальника'; $head.FontWeight = 'SemiBold'; $head.FontSize = 14; $head.Foreground = '#C9CED6'; $head.Margin = '4,14,0,8'
+        [void]$view.Tasks.Children.Add($head)
+        foreach ($entry in @($Result | ForEach-Object { New-TaskEntry $_ } | Sort-Object @{ Expression = { -not $_.Enabled } }, @{ Expression = { $_.Name } })) {
+            $script:StartupList += $entry
+            [void]$view.Tasks.Children.Add((New-StartupCard $view.Window $entry))
+        }
+        Update-StartupSummary
+    }
 }

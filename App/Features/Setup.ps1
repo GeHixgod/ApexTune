@@ -183,6 +183,21 @@ function Request-GpuVendor {
     return $null
 }
 
+# Папки Setup в архіві немає: вона з'являється, коли людина береться за налаштування.
+# Готовий .reg кладемо лише разом із новою папкою 1_Reg: якщо його потім видалити, він не повернеться.
+function Initialize-SetupFolder {
+    $assets = Join-Path $Root 'App\Assets\Setup'
+    foreach ($s in $SetupSteps) {
+        $dir = Join-Path $SetupDir $s.Dir
+        if (Test-Path -LiteralPath $dir) { continue }
+        $null = New-Item -ItemType Directory -Path $dir -Force -ErrorAction Stop
+        if ($s.K -eq 'REG') { Copy-Item -Path (Join-Path $assets '*.reg') -Destination $dir -ErrorAction Stop }
+        if ($s.K -eq 'VCREDIST') { foreach ($y in '2005', '2008', '2010', '2012', '2013', '2015+') { $null = New-Item -ItemType Directory -Path (Join-Path $dir $y) -Force } }
+    }
+    $about = Join-Path $SetupDir 'README.txt'
+    if (-not (Test-Path -LiteralPath $about)) { Copy-Item -LiteralPath (Join-Path $assets 'README.txt') -Destination $about }
+}
+
 function Get-SetupFiles($Step) {
     $dir = Join-Path $SetupDir $Step.Dir
     if (-not (Test-Path -LiteralPath $dir)) { return }
@@ -415,7 +430,7 @@ function Invoke-SetupStep($Step) {
         'REG' {
             if (-not $files) { Log "    Немає .reg у Setup\$($Step.Dir)." 'DarkYellow'; return }
             $files | ForEach-Object { Log "    $($_.Name)" }
-            if (-not (Ask-YN 'Імпортувати ці файли в реєстр (без відкату)')) { return }
+            if (-not (Ask-YN "Імпортувати в реєстр ці файли? Відкату для них немає.`n`n$(@($files | ForEach-Object { $_.Name }) -join "`n")")) { Log '    Імпорт пропущено.' 'DarkGray'; return }
             $failed = 0
             foreach ($f in $files) {
                 reg.exe import "$($f.FullName)"
@@ -537,6 +552,7 @@ function Get-SetupResume {
 function Invoke-Setup([string[]]$Keys) {
     $script:LogPath = Join-Path $LogDir "ApexTune_setup_$(Get-Date -Format 'yyyyMMdd_HHmmss').txt"
     $selected = @($SetupSteps | Where-Object { $_.K -in $Keys })
+    try { Initialize-SetupFolder } catch { Log "    Не вдалося створити папку Setup: $($_.Exception.Message)" 'DarkYellow' }
     $total = $selected.Count; $done = 0
     for ($i = 0; $i -lt $selected.Count; $i++) {
         $s = $selected[$i]

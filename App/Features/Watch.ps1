@@ -46,7 +46,12 @@ $ReleaseCheck = {
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
     $r = Invoke-RestMethod 'https://api.github.com/repos/GeHixgod/ApexTune/releases/latest' -UseBasicParsing -TimeoutSec 10 -UserAgent 'ApexTune' -ErrorAction Stop
     $new = [string]$r.tag_name -replace '^v', ''
-    if ([version]$new -gt [version]$Current) { [pscustomobject]@{ Version = $new; Url = [string]$r.html_url } }
+    if ([version]$new -gt [version]$Current) { 
+        $file = $r.assets | Where-Object { $_.name -eq 'ApexTune.zip' } | Select-Object -First 1
+        # суму рахує сам GitHub; без неї програма лише відкриє сторінку релізу
+        $sum = if ([string]$file.digest -match '^sha256:([0-9a-fA-F]{64})$') { $Matches[1] } else { '' }
+        [pscustomobject]@{ Version = $new; Url = [string]$r.html_url; File = [string]$file.browser_download_url; Sha256 = $sum }
+    }
 }
 
 # --- диски ---
@@ -95,4 +100,33 @@ function Show-DiskInfo($Panel, $Data) {
         $bar.Height = 6; $bar.Maximum = 100; $bar.Value = 100 * ($v.Size - $v.Free) / $v.Size
         [void]$Panel.Children.Add($bar)
     }
+}
+
+# --- чужий обліковий запис ---
+# Якщо права адміністратора дала інша людина, HKCU і папки профілю належать їй, а не тому, хто за ПК.
+$AccountCheck = {
+    $me = [Security.Principal.WindowsIdentity]::GetCurrent()
+    $session = [Diagnostics.Process]::GetCurrentProcess().SessionId
+    $desk = @(Get-CimInstance Win32_Process -Filter "Name='explorer.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $session })
+    $owners = @(foreach ($p in $desk) {
+        $sid = Invoke-CimMethod -InputObject $p -MethodName GetOwnerSid -ErrorAction SilentlyContinue
+        if (-not $sid.Sid) { continue }
+        $name = Invoke-CimMethod -InputObject $p -MethodName GetOwner -ErrorAction SilentlyContinue
+        [pscustomobject]@{ Sid = [string]$sid.Sid; Name = [string]$name.User }
+    })
+    if ($owners.Count -and $me.User.Value -notin @($owners | ForEach-Object { $_.Sid })) {
+        [pscustomobject]@{ Desk = $owners[0].Name; Admin = ($me.Name -split '\\')[-1] }
+    }
+}
+
+# --- старі копії та журнали ---
+# Журнали відкату (undo.csv) не чіпаємо ніколи: без них зміни вже не повернути.
+function Get-OldFiles([int]$Days = 30) {
+    $since = (Get-Date).AddDays(-$Days)
+    $pick = { param($List, [int]$Keep) @($List | Sort-Object LastWriteTime -Descending | Select-Object -Skip $Keep | Where-Object { $_.LastWriteTime -lt $since }) }
+    & $pick @(Get-ChildItem -LiteralPath $LogDir -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^ApexTune_.*\.(txt|json)$' }) 20
+    & $pick @(Get-ChildItem -LiteralPath $ReportDir -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -like 'ApexTune_*.txt' }) 3
+    & $pick @(Get-ChildItem -LiteralPath $BackupRoot -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -like 'Settings_auto_*.json' }) 5
+    & $pick @(Get-ChildItem -LiteralPath $BackupRoot -Directory -ErrorAction SilentlyContinue | Where-Object {
+        $_.Name -match '^(Uninstall|Startup)_' -or ($_.Name -like 'Backup_*' -and -not (Test-Path -LiteralPath (Join-Path $_.FullName 'undo.csv'))) }) 0
 }

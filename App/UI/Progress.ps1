@@ -39,14 +39,8 @@ function Invoke-Job([string]$File) {
         'appstatus' {
             Get-AppStatus | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath "$File.json" -Encoding UTF8
         }
-        'uninstall' {
-            if (-not (Wait-JobControl)) { return }
-            $label = "Видалення: $($job.Uninstall.DisplayName)"
-            [Console]::Out.WriteLine("##P|0|1|RUN|$label"); [Console]::Out.Flush()
-            Uninstall-App $job.Uninstall
-            [Console]::Out.WriteLine("##P|1|1|DONE|$label"); [Console]::Out.Flush()
-        }
-        'cleanup'   { Remove-Leftovers $job.App @($job.Leftovers) }
+        'uninstall' { Uninstall-Apps @($job.Uninstall) }
+        'cleanup'   { Remove-AllLeftovers @($job.Batch) }
         'restore'   { Invoke-Restore $job.Backup }
         'revert'    { Invoke-Revert ([string[]]$job.Revert) }
         'apply' {

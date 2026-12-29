@@ -232,6 +232,8 @@ function Show-Gui {
         <Button x:Name="BtnApply" DockPanel.Dock="Right" Background="#4CC28A" Foreground="#06251A" FontWeight="SemiBold" FontSize="15" Padding="30,10" Margin="0"/>
         <Button x:Name="BtnInstall" DockPanel.Dock="Right" Visibility="Collapsed" Background="#4CC28A" Foreground="#06251A" FontWeight="SemiBold" Padding="30,10" Margin="0"/>
         <Button x:Name="BtnAppsClear" DockPanel.Dock="Right" Visibility="Collapsed" Content="Зняти вибір" Margin="0,0,10,0"/>
+        <Button x:Name="BtnUninstall" DockPanel.Dock="Right" Visibility="Collapsed" Background="#7A3338" FontWeight="SemiBold" Padding="30,10" Margin="0"/>
+        <Button x:Name="BtnUninstallNone" DockPanel.Dock="Right" Visibility="Collapsed" Content="Зняти вибір" Margin="0,0,10,0"/>
         <Button x:Name="BtnUpdateAll" DockPanel.Dock="Left" Visibility="Collapsed" Content="Оновити всі програми" Margin="0,0,10,0"/>
         <TextBlock x:Name="Warn" Foreground="#E5B567" FontSize="13" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,14,0"/>
       </DockPanel>
@@ -245,7 +247,7 @@ function Show-Gui {
     $global:ApexTuneMainWindow = $win
     $brush = New-Object Windows.Media.BrushConverter
     $ui = @{}
-    foreach ($n in 'Notices', 'AppTabs', 'BtnCatalog', 'BtnInstalled', 'InstalledPanel', 'LostBox', 'LostTitle', 'LostList', 'BtnLost', 'BtnLostKeep', 'DiskBox', 'DiskPanel', 'BtnInstall', 'BtnAppsClear', 'BtnUpdateAll', 'ActionBar', 'PageHint', 'Side', 'BtnMore', 'MorePopup', 'WinInfo', 'Nav', 'Hint', 'Search', 'BtnAuto', 'BtnHide', 'BtnCat', 'Toolbar', 'Hub', 'UacPanel', 'SetupPanel', 'AppsPanel', 'StartupPanel', 'BackupBox', 'HistoryBox', 'SystemBox', 'SystemText', 'AboutText', 'BtnLogs', 'BackupPanel', 'BtnSaveProfile', 'BtnLoadProfile', 'BtnNone', 'PageTitle', 'Scroll', 'Sections', 'Empty', 'BtnUndo', 'BtnApply', 'Warn', 'RunPanel', 'RunPercent', 'RunStep', 'RunBar', 'RunBarLabel', 'RunStatus', 'RunConsole', 'RunPause', 'RunCancel', 'RunStats', 'RunLog', 'HistoryList', 'HistoryText') {
+    foreach ($n in 'BtnUninstall', 'BtnUninstallNone', 'Notices', 'AppTabs', 'BtnCatalog', 'BtnInstalled', 'InstalledPanel', 'LostBox', 'LostTitle', 'LostList', 'BtnLost', 'BtnLostKeep', 'DiskBox', 'DiskPanel', 'BtnInstall', 'BtnAppsClear', 'BtnUpdateAll', 'ActionBar', 'PageHint', 'Side', 'BtnMore', 'MorePopup', 'WinInfo', 'Nav', 'Hint', 'Search', 'BtnAuto', 'BtnHide', 'BtnCat', 'Toolbar', 'Hub', 'UacPanel', 'SetupPanel', 'AppsPanel', 'StartupPanel', 'BackupBox', 'HistoryBox', 'SystemBox', 'SystemText', 'AboutText', 'BtnLogs', 'BackupPanel', 'BtnSaveProfile', 'BtnLoadProfile', 'BtnNone', 'PageTitle', 'Scroll', 'Sections', 'Empty', 'BtnUndo', 'BtnApply', 'Warn', 'RunPanel', 'RunPercent', 'RunStep', 'RunBar', 'RunBarLabel', 'RunStatus', 'RunConsole', 'RunPause', 'RunCancel', 'RunStats', 'RunLog', 'HistoryList', 'HistoryText') {
         $ui[$n] = $win.FindName($n)
     }
     
@@ -439,7 +441,7 @@ function Show-Gui {
     # first start page
     $runSetup = {
         param($keys, $what)
-        if ((Show-Msg ("Запустити: $what?`nХід роботи відображатиметься внизу цього вікна.") ('ApexTune') ('YesNo') ('Question')) -eq 'Yes') {
+        if ((Show-Msg ("Запустити: $($what)?`nХід роботи відображатиметься внизу цього вікна.") ('ApexTune') ('YesNo') ('Question')) -eq 'Yes') {
             if ($script:StartGuiJob) { & $script:StartGuiJob @{ Action = 'setup'; Setup = @($keys) } }
         }
     }
@@ -454,7 +456,7 @@ function Show-Gui {
     $all.Add_Click({ & $runSetup @($SetupSteps | ForEach-Object { $_.K }) 'усі кроки першого старту' })
     $folderBtn = New-Object Windows.Controls.Button
     $folderBtn.Content = 'Відкрити папку з файлами'; $folderBtn.Background = $brush.ConvertFromString('Transparent'); $folderBtn.ToolTip = $SetupDir
-    $folderBtn.Add_Click({ if (Test-Path -LiteralPath $SetupDir) { Start-Process explorer.exe -ArgumentList @($SetupDir) } })
+    $folderBtn.Add_Click({ & $prepareSetup; if (Test-Path -LiteralPath $SetupDir) { Start-Process explorer.exe -ArgumentList @($SetupDir) } })
     $setupBar = New-Object Windows.Controls.WrapPanel
     foreach ($b in $auditBtn, $all, $folderBtn) { [void]$setupBar.Children.Add($b) }
     [void]$ui.SetupPanel.Children.Add($setupBar)
@@ -482,7 +484,7 @@ function Show-Gui {
         $txt = New-Object Windows.Controls.StackPanel
         $t = New-Text $step.T '#ECEEF1' 14.5; $t.FontWeight = 'SemiBold'
         $d = New-Text $step.D '#9BA3AE' 12.5; $d.Margin = '0,3,0,4'
-        $files = if ($n) { "Файлів у папці: $n" } else { "Папка $($step.Dir) порожня" }
+        $files = if ($n) { "Файлів у папці: $n" } elseif (Test-Path -LiteralPath (Join-Path $SetupDir $step.Dir)) { "Папка $($step.Dir) порожня" } else { 'Папка зʼявиться після перевірки' }
         $status = New-Text $(if ($step.K -eq 'REG') { $files } else { "Ще не перевірено  ·  $files" }) '#9BA3AE' 12.5
         foreach ($el in $t, $d, $status) { [void]$txt.Children.Add($el) }
         foreach ($el in $mark, $btn, $link, $txt) { [void]$row.Children.Add($el) }
@@ -493,7 +495,17 @@ function Show-Gui {
         $card.Child = $row
         [void]$ui.SetupPanel.Children.Add($card)
     }
+    $filesText = { param($Step) $n = @(Get-SetupFiles $Step).Count; if ($n) { "Файлів у папці: $n" } else { "Папка $($Step.Dir) порожня" } }
+    # папка Setup і готовий .reg з'являються тут, а не лежать в архіві
+    $prepareSetup = {
+        try { Initialize-SetupFolder } catch { (Show-Msg "Не вдалося створити папку Setup: $($_.Exception.Message)" 'ApexTune' 'OK' 'Error') | Out-Null }
+        foreach ($s in $SetupSteps) {
+            $before = $stepRows[$s.K].Files; $stepRows[$s.K].Files = & $filesText $s
+            $stepRows[$s.K].Status.Text = $stepRows[$s.K].Status.Text.Replace($before, $stepRows[$s.K].Files)
+        }
+    }
     $auditBtn.Add_Click({
+        & $prepareSetup
         $auditBtn.IsEnabled = $false; $auditBtn.Content = 'Перевіряю компоненти та драйвери…'
         # даємо вікну перемалювати кнопку до того, як почнеться опитування системи
         $win.Dispatcher.Invoke([Action]{}, [Windows.Threading.DispatcherPriority]::Render)
@@ -582,7 +594,7 @@ function Show-Gui {
         $views = @{
             UacPanel = -not $q -and $script:GuiCat.T -eq 'Система'; SetupPanel = $onSetup; AppsPanel = $onCatalog; InstalledPanel = $onInstalled; AppTabs = $onApps; LostBox = $onTweaks -and -not $q -and [bool]@($script:Lost).Count; StartupPanel = $page -eq 'startup'; Hub = $page -eq 'settings'
             Toolbar = $onTweaks; BtnCat = -not $q; BtnApply = $onTweaks; Warn = $onTweaks
-            BtnInstall = $onCatalog; BtnAppsClear = $onCatalog; BtnUpdateAll = $onCatalog; ActionBar = $onTweaks -or $onCatalog
+            BtnInstall = $onCatalog; BtnAppsClear = $onCatalog; BtnUpdateAll = $onCatalog; BtnUninstall = $onInstalled; BtnUninstallNone = $onInstalled; ActionBar = $onTweaks -or $onApps
         }
         foreach ($name in $views.Keys) { $ui[$name].Visibility = if ($views[$name]) { 'Visible' } else { 'Collapsed' } }
         $ui.MorePopup.IsOpen = $false
@@ -596,18 +608,23 @@ function Show-Gui {
     $measure = {
         $script:SizesReady = $true
         Start-Background {
-            param($Code, $Temp, $Cache)
-            $size = [scriptblock]::Create($Code)
-            [pscustomobject]@{ CLEAN = & $size $Temp; CLEANPLUS = & $size $Cache }
-        } @($FolderSize.ToString(), [string[]]@(Get-CleanFolders 'CLEAN'), [string[]]@(Get-CleanFolders 'CLEANPLUS')) {
+            param($SizeCode, $ListCode, $Temp, $Cache, $Hours)
+            $size = [scriptblock]::Create($SizeCode); $list = [scriptblock]::Create($ListCode)
+            [pscustomobject]@{ CLEAN = & $size @(& $list $Temp $Hours); CLEANPLUS = & $size @(& $list $Cache 0) }
+        } @($FolderSize.ToString(), $CleanTargets.ToString(), [string[]]@(Get-CleanFolders 'CLEAN'), [string[]]@(Get-CleanFolders 'CLEANPLUS'), $CleanHours['CLEAN']) {
             param($Result)
             foreach ($k in 'CLEAN', 'CLEANPLUS') {
                 if (-not $Result.Count) { return }
-                $sizeText[$k].Text = "Зараз займає $(Format-Size $Result[0].$k)"
+                $sizeText[$k].Text = if ($Result[0].$k) { "Можна звільнити $(Format-Size $Result[0].$k)" } else { 'Очищати нічого' }
                 $sizeText[$k].Visibility = 'Visible'
             }
         }
     }
+    $script:UninstallBtn = $ui.BtnUninstall; $script:UninstallNone = $ui.BtnUninstallNone
+    $script:InstalledChecks = @(); $script:StoreHead = $null
+    $ui.BtnUninstall.Add_Click({ & $script:AskUninstall @($script:InstalledChecks | Where-Object { $_.IsChecked } | ForEach-Object { $_.Tag }) })
+    $ui.BtnUninstallNone.Add_Click({ foreach ($c in $script:InstalledChecks) { $c.IsChecked = $false } })
+    $script:FilterInstalled = { if ($script:AppView -eq 'installed' -and $script:GuiCat.Page -eq 'apps' -and $ui.Search.Text.Trim()) { & $filter } }
     $script:AppView = 'catalog'; $script:InstalledReady = $false; $script:SizesReady = $false; $script:Lost = @()
     $ui.BtnCatalog.Add_Click({ $script:AppView = 'catalog'; & $filter })
     $ui.BtnInstalled.Add_Click({ $script:AppView = 'installed'; & $filter })
@@ -655,6 +672,27 @@ function Show-Gui {
         $bulk.On = $false; & $refresh
         $ui.BtnApply.RaiseEvent((New-Object Windows.RoutedEventArgs ([Windows.Controls.Primitives.ButtonBase]::ClickEvent)))
     })
+    # завантаження йде у фоні, а файли замінює окремий процес після закриття вікна
+    $script:OtherUser = ''; $script:Updating = $false
+    $startUpdate = {
+        $r = $this.Tag
+        if ($script:Updating) { return }
+        if (-not $r.Sha256 -or -not $r.File) { Start-Process explorer.exe $r.Url; return }
+        $answer = Show-Msg "Оновити ApexTune до версії $($r.Version)?`n`nПрограма завантажить архів із GitHub, перевірить його контрольну суму, закриється й відкриється знову. Копії, журнали та папка Setup залишаться." 'Оновлення ApexTune' 'Choice:Оновити|Що нового' 'Question'
+        if ($answer -eq 'Що нового') { Start-Process explorer.exe $r.Url; return }
+        if ($answer -ne 'Оновити') { return }
+        $script:Updating = $true; $script:UpdateInfo = $r
+        & $showNotice 'update' "Завантажую $($r.Version)…" '#8BE8BD' $r $startUpdate
+        Start-Background $UpdateDownload @($r.File, $r.Sha256, $r.Version, (Join-Path $Root 'Data\Update')) {
+            param($Result)
+            $script:Updating = $false
+            $r = $script:UpdateInfo
+            & $showNotice 'update' "Оновити до $($r.Version)" '#8BE8BD' $r $startUpdate
+            if (-not $Result.Count -or -not $Result[0].Ok) { (Show-Msg "Оновлення не вдалося. $($Result[0].Text)" 'ApexTune' 'OK' 'Warning') | Out-Null; return }
+            if (-not $runState.Done) { (Show-Msg 'Архів завантажено. Натисніть «Оновити» ще раз, коли завершиться поточне завдання.' 'ApexTune' 'OK' 'Information') | Out-Null; return }
+            try { Start-UpdateInstall; $win.Close() } catch { (Show-Msg "Оновлення не вдалося: $($_.Exception.Message)" 'ApexTune' 'OK' 'Error') | Out-Null }
+        }
+    }
     # --- Налаштування: дані читаємо лише тоді, коли відповідний блок відкрито
     $ui.AboutText.Text = "ApexTune $AppVersion · by GeHi"
     $backupHint = New-Text 'ApexTune сам зберігає копію перед кожним застосуванням. Тут можна зберегти поточний стан вручну або перенести його на інший ПК.' '#9BA3AE' 13
@@ -756,8 +794,21 @@ function Show-Gui {
     })
     $openBackupBtn = New-Object Windows.Controls.Button; $openBackupBtn.Content = 'Відкрити папку'; $openBackupBtn.Margin = '0,10,0,0'; $openBackupBtn.Background = $brush.ConvertFromString('Transparent')
     $openBackupBtn.Add_Click({ if (Test-Path $BackupRoot) { Start-Process explorer.exe -ArgumentList @($BackupRoot) } })
+    $oldFilesBtn = New-Object Windows.Controls.Button; $oldFilesBtn.Content = 'Прибрати старі…'; $oldFilesBtn.Margin = '0,10,8,0'
+    $oldFilesBtn.ToolTip = 'Журнали, звіти й автоматичні копії, старші за 30 днів. Записи для відкату змін лишаються.'
+    $oldFilesBtn.Add_Click({
+        $old = @(Get-OldFiles)
+        if (-not $old.Count) { (Show-Msg 'Старих копій і журналів немає: прибираються лише ті, яким понад 30 днів.' 'ApexTune' 'OK' 'Information') | Out-Null; return }
+        $size = Format-Size (Get-FolderSize @($old | ForEach-Object { $_.FullName }))
+        if ((Show-Msg "Перенести в Кошик старі журнали, звіти й автоматичні копії: $($old.Count), разом $($size)?`n`nЗаписи, потрібні для відкату змін, і копії, збережені вручну, лишаються." 'ApexTune' 'YesNo' 'Question') -ne 'Yes') { return }
+        $win.Cursor = 'Wait'; $failed = 0
+        try { foreach ($o in $old) { try { Move-ToRecycleBin $o.FullName } catch { $failed++ } } } finally { $win.Cursor = $null }
+        & $refreshBackups
+        if ($ui.HistoryBox.IsExpanded) { & $loadHistory }
+        if ($failed) { (Show-Msg "Не вдалося прибрати: $failed. Можливо, ці файли зараз відкриті." 'ApexTune' 'OK' 'Warning') | Out-Null }
+    })
     $backupBtns = New-Object Windows.Controls.WrapPanel
-    foreach ($b in $saveBackupBtn, $exportBackupBtn, $importBackupBtn, $openBackupBtn) { [void]$backupBtns.Children.Add($b) }
+    foreach ($b in $saveBackupBtn, $exportBackupBtn, $importBackupBtn, $oldFilesBtn, $openBackupBtn) { [void]$backupBtns.Children.Add($b) }
     foreach ($el in $backupHint, $backupList, $backupBtns) { [void]$ui.BackupPanel.Children.Add($el) }
 
     $actionNames = @{ apply = 'Застосування'; revert = 'Відкат вибраного'; restore = 'Повний відкат'; setup = 'Після інсталяції'; install = 'Встановлення програм'; update = 'Оновлення програм'; updateall = 'Оновлення всіх програм'; uninstall = 'Видалення програми'; cleanup = 'Прибирання залишків' }
@@ -946,8 +997,8 @@ function Show-Gui {
     # під час завдання кнопки, що змінюють вибір або запускають щось іще, вимкнено
     $lockUi = {
         param([bool]$On)
-        foreach ($name in 'BtnAuto', 'BtnCat', 'BtnNone', 'BtnSaveProfile', 'BtnLoadProfile', 'BtnApply', 'BtnUndo', 'BtnHide', 'Search', 'BtnInstall', 'BtnAppsClear', 'BtnUpdateAll', 'AppsPanel', 'InstalledPanel', 'LostBox') { $ui[$name].IsEnabled = -not $On }
-        if (-not $On) { & $refresh; if ($script:UpdateInstall) { & $script:UpdateInstall } }
+        foreach ($name in 'BtnAuto', 'BtnCat', 'BtnNone', 'BtnSaveProfile', 'BtnLoadProfile', 'BtnApply', 'BtnUndo', 'BtnHide', 'Search', 'BtnInstall', 'BtnAppsClear', 'BtnUpdateAll', 'AppsPanel', 'InstalledPanel', 'LostBox', 'BtnUninstall', 'BtnUninstallNone', 'StartupPanel', 'Notices') { $ui[$name].IsEnabled = -not $On }
+        if (-not $On) { & $refresh; & $script:UpdateUninstall; if ($script:UpdateInstall) { & $script:UpdateInstall } }
     }
     # лічильник показує лише те, на що варто звернути увагу
     $showStats = {
@@ -966,7 +1017,7 @@ function Show-Gui {
         $job | Export-Clixml -LiteralPath $file
         $runState.File = $file; $runState.Output = $out; $runState.Position = 0; $runState.Rest = ''
         $runState.Done = $false; $runState.Paused = $false; $runState.Action = [string]$job.Action
-        $runState.Job = $job; $runState.Summary = $null; $runState.Uninstall = $null; $runState.StepWarn = 0; $runState.StepBad = 0; $runState.StepErrorsStart = 0; $runState.StepWarningsStart = 0
+        $runState.Job = $job; $runState.Summary = $null; $runState.Uninstall = @(); $runState.StepWarn = 0; $runState.StepBad = 0; $runState.StepErrorsStart = 0; $runState.StepWarningsStart = 0
         $runState.Success = 0; $runState.Warning = 0; $runState.Errors = 0; $runState.Started = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss'); $runState.LogFile = $null
         & $showStats
         $ui.RunPanel.Visibility = 'Visible'
@@ -1061,7 +1112,7 @@ function Show-Gui {
                     $parsed = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Matches[1])) | ConvertFrom-Json
                     $runState.Summary = @($parsed)
                 } elseif ($line -match '^##U\|([A-Za-z0-9+/=]+)$') {
-                    $runState.Uninstall = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Matches[1])) | ConvertFrom-Json
+                    $runState.Uninstall += [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Matches[1])) | ConvertFrom-Json
                 } elseif ($line -match '^##L\|(success|warning|error|step|info)\|(.*)$') {
                     $kind = $Matches[1]; $message = $Matches[2]
                     # назву кроку щойно показав рядок «▶»
@@ -1105,11 +1156,16 @@ function Show-Gui {
             $ui.RunStep.Text = 'Скасовано'
             $ui.RunStatus.Text = 'Виконані кроки збережено в журналі відкату.'
         }
-        $gone = $runState.Uninstall
-        if ($gone) {
-            $ui.RunStep.Text = if ($gone.Removed) { "Видалено: $($gone.Name)" } else { "Не видалено: $($gone.Name)" }
-            $ui.RunStatus.Text = if (-not $gone.Removed) { [string]$gone.Note } elseif (@($gone.Items).Count) { "Знайдено залишків: $(@($gone.Items).Count)" } else { 'Залишків не знайдено.' }
-        } elseif ($runState.Action -eq 'cleanup' -and -not $realErr) { $ui.RunStatus.Text = 'Папки та ярлики лежать у Кошику.' }
+        $gone = @($runState.Uninstall)
+        $left = @($gone | Where-Object { $_.Removed -and @($_.Items).Count })
+        if ($gone.Count -eq 1) {
+            $ui.RunStep.Text = if ($gone[0].Removed) { "Видалено: $($gone[0].Name)" } else { "Не видалено: $($gone[0].Name)" }
+            $ui.RunStatus.Text = if (-not $gone[0].Removed) { [string]$gone[0].Note } elseif ($left.Count) { "Знайдено залишків: $(@($gone[0].Items).Count)" } else { 'Залишків не знайдено.' }
+        } elseif ($gone.Count) {
+            $ui.RunStep.Text = "Видалено програм: $(@($gone | Where-Object { $_.Removed }).Count) з $($gone.Count)"
+            $ui.RunStatus.Text = "Не видалено: $(@($gone | Where-Object { -not $_.Removed } | ForEach-Object { $_.Name }) -join ', ')"
+            if (-not @($gone | Where-Object { -not $_.Removed }).Count) { $ui.RunStatus.Text = '' }
+        } elseif ($runState.Action -eq 'cleanup' -and -not $realErr) { $ui.RunStatus.Text = "Папки та ярлики лежать у Кошику.$(if ($script:NotRemoved) { " Не видалено: $script:NotRemoved." })" }
         $ui.RunPause.IsEnabled = $false; $ui.RunCancel.IsEnabled = $true; $ui.RunCancel.Content = 'Приховати'; $ui.RunCancel.Background = $brush.ConvertFromString('#222529')
         if ($realErr -gt 0 -or $err) { $ui.RunConsole.Visibility = 'Visible' }
         & $lockUi $false
@@ -1140,9 +1196,13 @@ function Show-Gui {
             $script:InstalledReady = $false
             if ($script:GuiCat.Page -eq 'apps') { & $filter }
         }
-        if ($gone -and $gone.Removed -and @($gone.Items).Count) {
-            $chosen = @(Show-Leftovers $gone.Name @($gone.Items))
-            if ($chosen.Count) { & $startEmbedded @{ Action = 'cleanup'; App = $gone.App; Leftovers = $chosen }; return }
+        if ($left.Count) {
+            $batch = @(foreach ($g in $left) {
+                $chosen = @(Show-Leftovers $g.Name @($g.Items))
+                if ($chosen.Count) { @{ App = $g.App; Items = $chosen } }
+            })
+            $script:NotRemoved = @($gone | Where-Object { -not $_.Removed } | ForEach-Object { $_.Name }) -join ', '
+            if ($batch.Count) { & $startEmbedded @{ Action = 'cleanup'; Batch = $batch }; return }
         }
         if ($runState.Summary) {
             $job = $runState.Job
@@ -1204,6 +1264,7 @@ function Show-Gui {
         if ($sel.Count) { $todo += "застосовано: $($sel.Count)" }
         if ($back.Count) { $todo += "відкочено: $($back.Count)" }
         $msg = "Буде $($todo -join ', '). Нижче видно, що саме."
+        if ($script:OtherUser) { $msg += "`n`n⚠ $script:OtherUser" }
         if ($ui.Warn.Text) { $msg += "`n`n$($ui.Warn.Text)" }
         $risky = @($sel | Where-Object { $script:IsLaptop -and $laptopNotes.ContainsKey($_) })
         if ($risky.Count) { $msg += "`n`n⚠ Це ноутбук. Серед вибраного є пункти, не бажані для нього:`n" + (@($risky | ForEach-Object { $k = $_; "• " + $itemByKey[$k].Q }) -join "`n") }
@@ -1263,8 +1324,17 @@ function Show-Gui {
         & $checkDisks
         Start-Background $ReleaseCheck @($AppVersion) {
             param($Result)
-            if ($Result.Count) { & $showNotice 'update' "Доступна версія $($Result[0].Version) ↗" '#8BE8BD' $Result[0].Url { Start-Process explorer.exe $this.Tag } }
+            if ($Result.Count) { & $showNotice 'update' "Оновити до $($Result[0].Version)" '#8BE8BD' $Result[0] $startUpdate }
         }
+        Start-Background $AccountCheck @() {
+            param($Result)
+            if (-not $Result.Count) { return }
+            $script:OtherUser = "ApexTune працює від імені «$($Result[0].Admin)», а у Windows увійшов «$($Result[0].Desk)». Вигляд, Провідник, приватність, автозавантаження й програми зміняться у профілі «$($Result[0].Admin)». Щоб налаштувати профіль «$($Result[0].Desk)», тимчасово зробіть його адміністратором і запустіть ApexTune знову."
+            & $showNotice 'account' "⚠ Інший обліковий запис: $($Result[0].Admin)" '#F0C674' $null { (Show-Msg $script:OtherUser 'Інший обліковий запис' 'OK' 'Warning') | Out-Null }
+        }
+        $updated = Get-UpdateResult
+        if ($updated -eq 'ok') { & $showNotice 'updated' "✓ Оновлено до $AppVersion" '#8BE8BD' $null { $ui.Notices.Children.Remove($this) } }
+        elseif ($updated) { (Show-Msg "Оновлення не вдалося: $updated" 'ApexTune' 'OK' 'Warning') | Out-Null }
         if ($script:UpdateInstall) { & $script:UpdateInstall }
         Add-Content -LiteralPath (Join-Path $LogDir 'startup.txt') -Value ('{0:yyyy-MM-dd HH:mm:ss}  стан системи перевірено за {1:N1} с' -f (Get-Date), $timer.Elapsed.TotalSeconds) -Encoding UTF8 -ErrorAction SilentlyContinue
         if ($script:AutoResumeSetup) {

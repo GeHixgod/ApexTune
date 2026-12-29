@@ -1,6 +1,6 @@
 ﻿#Requires -Version 5.1
 # =====================================================================
-#  ApexTune 2026.12.5 - збалансована оптимізація Windows 11
+#  ApexTune 2026.12.6 - збалансована оптимізація Windows 11
 #  Одноразові інструменти обслуговування запускаються лише вручну та можуть не мати відкату.
 #  Графічне вікно: позначте потрібні твіки та натисніть «Застосувати» або «Відкат змін»
 #
@@ -47,7 +47,7 @@ if (-not $JobFile) {
     }
 }
 
-$AppVersion = '2026.12.5'
+$AppVersion = '2026.12.6'
 $script:AutoResumeSetup = [bool]$AutoResume
 if ($AutoResume) {
     try { Unregister-ScheduledTask -TaskName 'ApexTune-ContinueSetup' -Confirm:$false -ErrorAction SilentlyContinue } catch {}
@@ -79,6 +79,7 @@ $script:RunDone = $false; $script:RecallOn = $false
 . (Join-Path $Root 'App\Features\Startup.ps1')
 . (Join-Path $Root 'App\Features\Uninstall.ps1')
 . (Join-Path $Root 'App\Features\Watch.ps1')
+. (Join-Path $Root 'App\Features\Update.ps1')
 . (Join-Path $Root 'App\Features\Plan.ps1')
 . (Join-Path $Root 'App\UI\Theme.ps1')
 . (Join-Path $Root 'App\UI\Dialog.ps1')
