@@ -1,0 +1,40 @@
+# Випускає реліз ApexTune без ручної роботи.
+# Запускається, коли в main з'являється ApexTune.zip або змінюється версія в ApexTune.ps1.
+name: Реліз
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ApexTune.zip
+      - ApexTune.ps1
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: release
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      # файли мають потрапити в архів такими, як у репозиторії
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+      # shell: powershell означає Windows PowerShell 5.1, як на звичайному ПК
+      - name: Перевірити, зібрати й опублікувати
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .\Release.ps1 -Publish
+      - name: Зберегти знімки вікна
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: Знімки ApexTune
+          path: shots/*.png
+          if-no-files-found: ignore
