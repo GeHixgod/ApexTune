@@ -4,9 +4,9 @@ $ErrorActionPreference = 'Stop'
 
 # Закріплено на реліз замість рухомої main. Змініть на свій тег.
 $Repo = 'GeHixgod/ApexTune'
-$Tag  = 'v2026.12.5'
+$Tag  = 'v2026.12.6'
 # SHA-256 файлу ApexTune.zip з цього релізу. Тег і суму записує Release.ps1.
-$ExpectedSha256 = '43BA44FE694703EDE64EFD3F351C4FBA79C420AC454A7FEDD2F2438D6B69936D'
+$ExpectedSha256 = '6DB76A217453C798FA69EE766680BAA587A8FC6971B41B64E0E92F5A8F2F27B3'
 
 $dir = 'C:\ApexTune'
 $guid = [guid]::NewGuid().ToString('N')
