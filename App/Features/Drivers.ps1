@@ -117,7 +117,7 @@ function Show-DriverTarget {
         $kind = if ($system) { 'системний диск, копію треба буде перенести' } elseif ([string]$d.DriveType -eq 'Removable') { 'флешка' } else { 'інший диск' }
         $item.Content = "$($d.Name.TrimEnd('\'))  $($d.VolumeLabel)  ·  $kind  ·  вільно $(Format-Size $d.AvailableFreeSpace)"
         $item.Tag = $d.Name
-        if ($system) { $item.Foreground = '#F0C674' }
+        if ($system) { $item.Foreground = $Theme.Warn }
         [void]$list.Items.Add($item)
     }
     $list.SelectedIndex = 0

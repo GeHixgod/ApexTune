@@ -181,8 +181,21 @@ function Get-StartupIcon($Entry) {
 }
 
 function Update-StartupSummary {
+    if (-not $script:StartupView.Ready) { return }
     $on = @($script:StartupList | Where-Object { $_.Enabled }).Count
     $script:StartupText.Text = if ($script:StartupList.Count) { "Увімкнено $on з $($script:StartupList.Count). Зміни зберігаються одразу й діють з наступного входу в Windows." } else { 'Програм в автозавантаженні немає.' }
+}
+
+# Пошук серед записів автозавантаження; повертає, скільки видно
+function Select-StartupCards([string]$Query) {
+    $script:StartupQuery = $Query; $shown = 0
+    foreach ($c in $script:StartupCards) {
+        $ok = -not $Query -or $c.Tag.IndexOf($Query, [StringComparison]::CurrentCultureIgnoreCase) -ge 0
+        $c.Visibility = if ($ok) { 'Visible' } else { 'Collapsed' }
+        if ($ok) { $shown++ }
+    }
+    if ($script:StartupHead) { $script:StartupHead.Visibility = if ($Query) { 'Collapsed' } else { 'Visible' } }
+    return $shown
 }
 
 function New-StartupCard($Window, $Entry) {
@@ -210,7 +223,7 @@ function New-StartupCard($Window, $Entry) {
     [void]$row.Children.Add($toggle)
     if (Test-DeadEntry $Entry) {
         $drop = New-Object Windows.Controls.Button
-        $drop.Content = 'Прибрати'; $drop.FontSize = 12.5; $drop.Padding = '12,6'; $drop.Margin = '12,0,16,0'; $drop.VerticalAlignment = 'Center'; $drop.Tag = $Entry
+        $drop.Content = 'Прибрати'; $drop.FontSize = 13; $drop.Padding = '12,6'; $drop.Margin = '12,0,16,0'; $drop.VerticalAlignment = 'Center'; $drop.Tag = $Entry
         [Windows.Automation.AutomationProperties]::SetName($drop, "Прибрати запис $($Entry.Name)")
         [Windows.Controls.DockPanel]::SetDock($drop, 'Right')
         $drop.Add_Click({
@@ -225,7 +238,7 @@ function New-StartupCard($Window, $Entry) {
     $info = New-Object Windows.Controls.StackPanel
     $info.VerticalAlignment = 'Center'
     $name = New-Object Windows.Controls.TextBlock
-    $name.Text = $Entry.Name; $name.FontSize = 14.5; $name.TextTrimming = 'CharacterEllipsis'
+    $name.Text = $Entry.Name; $name.FontSize = 14; $name.TextTrimming = 'CharacterEllipsis'
     $detail = New-Object Windows.Controls.TextBlock
     $where = if ($Entry.Path -and $Entry.Kind -eq 'run') { $Entry.Path } else { $Entry.Command }
     $parts = @($Entry.Company, $where | Where-Object { $_ })
@@ -233,33 +246,46 @@ function New-StartupCard($Window, $Entry) {
     if (-not $Entry.Exists) { $parts = @('Файл не знайдено') + $parts }
     $detail.Text = $parts -join '  ·  '
     $detail.FontSize = 12; $detail.TextTrimming = 'CharacterEllipsis'; $detail.Margin = '0,2,12,0'
-    $detail.Foreground = if ($Entry.Exists) { '#9BA3AE' } else { '#F0C674' }
+    $detail.Foreground = if ($Entry.Exists) { $Theme.Muted } else { $Theme.Warn }
     $detail.ToolTip = $Entry.Command
     [void]$info.Children.Add($name); [void]$info.Children.Add($detail)
     [void]$row.Children.Add($info)
     $card = New-Object Windows.Controls.Border
-    $card.Background = '#17191C'; $card.BorderBrush = '#24272C'; $card.BorderThickness = '1'; $card.CornerRadius = '10'; $card.Padding = '14,10'; $card.Margin = '0,0,0,4'
-    $card.Child = $row
+    $card.Background = $Theme.Card; $card.BorderBrush = $Theme.Line; $card.BorderThickness = '1'; $card.CornerRadius = '12'; $card.Padding = '14,10'; $card.Margin = '0,0,0,4'
+    $card.Child = $row; $card.Tag = "$($Entry.Name) $($Entry.Company) $($Entry.Command)"
+    $script:StartupCards += $card
     return $card
 }
 
 function Show-StartupPage($Window, $Panel) {
     Add-Type -AssemblyName System.Drawing
-    $Panel.Children.Clear()
+    $Panel.Children.Clear(); $script:StartupCards = @(); $script:StartupHead = $null
     $script:StartupText = New-Object Windows.Controls.TextBlock
-    $script:StartupText.TextWrapping = 'Wrap'; $script:StartupText.FontSize = 13; $script:StartupText.Foreground = '#9BA3AE'; $script:StartupText.Margin = '0,0,0,10'
+    $script:StartupText.TextWrapping = 'Wrap'; $script:StartupText.FontSize = 13; $script:StartupText.Foreground = $Theme.Muted; $script:StartupText.Margin = '0,0,0,10'
     [void]$Panel.Children.Add($script:StartupText)
-    try { $script:StartupList = @(Get-StartupEntries | Sort-Object @{ Expression = { -not $_.Enabled } }, @{ Expression = { $_.Name } }) }
-    catch { $script:StartupList = @(); $script:StartupText.Text = "Не вдалося прочитати автозавантаження: $($_.Exception.Message)"; return }
-    foreach ($entry in $script:StartupList) { [void]$Panel.Children.Add((New-StartupCard $Window $entry)) }
-    $tasks = New-Object Windows.Controls.StackPanel
-    [void]$Panel.Children.Add($tasks)
-    $script:StartupView = @{ Window = $Window; Panel = $Panel; Tasks = $tasks }
+    $script:StartupText.Text = 'Перевіряю автозавантаження…'; $script:StartupList = @()
+    $rows = New-Object Windows.Controls.StackPanel; $tasks = New-Object Windows.Controls.StackPanel
+    [void]$Panel.Children.Add($rows); [void]$Panel.Children.Add($tasks)
+    $script:StartupView = @{ Window = $Window; Panel = $Panel; Rows = $rows; Tasks = $tasks; Ready = $false }
     $open = New-Object Windows.Controls.Button
     $open.Content = 'Відкрити в налаштуваннях Windows ↗'; $open.Background = 'Transparent'; $open.HorizontalAlignment = 'Left'; $open.Margin = '0,8,0,0'
     $open.Add_Click({ Start-Process 'ms-settings:startupapps' })
     [void]$Panel.Children.Add($open)
-    Update-StartupSummary
+    # відомості про файли та програми Store збираються довго, тому вікно на них не чекає
+    Start-Background { Get-StartupEntries } @() {
+        param($Result, $Failure)
+        $view = $script:StartupView
+        # сторінку вже побудовано заново: результат стосується старої
+        if ($view.Ready -or -not $view.Panel.Children.Contains($view.Rows)) { return }
+        $view.Ready = $true
+        if ($Failure) { $script:StartupText.Text = "Не вдалося прочитати автозавантаження: $Failure"; return }
+        foreach ($entry in @($Result | Sort-Object @{ Expression = { -not $_.Enabled } }, @{ Expression = { $_.Name } })) {
+            $script:StartupList += $entry
+            [void]$view.Rows.Children.Add((New-StartupCard $view.Window $entry))
+        }
+        Update-StartupSummary
+        if ($script:StartupQuery) { $null = Select-StartupCards $script:StartupQuery }
+    } @('Get-StartupEntries', 'Get-StartupTarget', 'New-StartupEntry', 'Get-StoreStartup') @{ PackageInfo = $PackageInfo } 60
     # Планувальник відповідає повільно, тому його завдання з'являються трохи згодом
     Start-Background $TaskScan @() {
         param($Result)
@@ -267,12 +293,13 @@ function Show-StartupPage($Window, $Panel) {
         if (-not $Result.Count -or $view.Done -or -not $view.Panel.Children.Contains($view.Tasks)) { return }
         $view.Done = $true
         $head = New-Object Windows.Controls.TextBlock
-        $head.Text = 'Завдання Планувальника'; $head.FontWeight = 'SemiBold'; $head.FontSize = 14; $head.Foreground = '#C9CED6'; $head.Margin = '4,14,0,8'
-        [void]$view.Tasks.Children.Add($head)
+        $head.Text = 'Завдання Планувальника'; $head.FontWeight = 'SemiBold'; $head.FontSize = 14; $head.Foreground = $Theme.Soft; $head.Margin = '4,14,0,8'
+        [void]$view.Tasks.Children.Add($head); $script:StartupHead = $head
         foreach ($entry in @($Result | ForEach-Object { New-TaskEntry $_ } | Sort-Object @{ Expression = { -not $_.Enabled } }, @{ Expression = { $_.Name } })) {
             $script:StartupList += $entry
             [void]$view.Tasks.Children.Add((New-StartupCard $view.Window $entry))
         }
         Update-StartupSummary
+        if ($script:StartupQuery) { $null = Select-StartupCards $script:StartupQuery }
     }
 }

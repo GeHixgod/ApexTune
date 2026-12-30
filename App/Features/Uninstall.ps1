@@ -367,9 +367,9 @@ function Show-Leftovers([string]$Name, $Found) {
         $box = New-Object Windows.Controls.StackPanel
         $title = New-Object Windows.Controls.TextBlock
         $title.Text = if ($i.Size) { "$($i.Label)  ·  $(Format-Size $i.Size)" } else { [string]$i.Label }
-        $title.FontSize = 13.5
+        $title.FontSize = 14
         $path = New-Object Windows.Controls.TextBlock
-        $path.Text = [string]$i.Path -replace '^.*Registry::', ''; $path.FontSize = 12; $path.Foreground = '#9BA3AE'; $path.TextWrapping = 'Wrap'
+        $path.Text = [string]$i.Path -replace '^.*Registry::', ''; $path.FontSize = 12; $path.Foreground = $Theme.Muted; $path.TextWrapping = 'Wrap'
         [void]$box.Children.Add($title); [void]$box.Children.Add($path)
         $c.Content = $box
         [Windows.Automation.AutomationProperties]::SetName($c, "$($i.Label) $($i.Path)")
@@ -447,7 +447,7 @@ function New-InstalledCard($Panel, $app) {
     [void]$row.Children.Add($icon)
     $script:IconQueue.Enqueue(@{ Row = $row; App = $app })
     $btn = New-Object Windows.Controls.Button
-    $btn.Content = 'Видалити'; $btn.FontSize = 12.5; $btn.Padding = '12,6'; $btn.Margin = '12,0,0,0'; $btn.VerticalAlignment = 'Center'; $btn.Tag = $app
+    $btn.Content = 'Видалити'; $btn.FontSize = 13; $btn.Padding = '12,6'; $btn.Margin = '12,0,0,0'; $btn.VerticalAlignment = 'Center'; $btn.Tag = $app
     [Windows.Automation.AutomationProperties]::SetName($btn, "Видалити $($app.DisplayName)")
     [Windows.Controls.DockPanel]::SetDock($btn, 'Right')
     $btn.Add_Click({ & $script:AskUninstall @($this.Tag) })
@@ -455,15 +455,15 @@ function New-InstalledCard($Panel, $app) {
     $info = New-Object Windows.Controls.StackPanel
     $info.VerticalAlignment = 'Center'
     $name = New-Object Windows.Controls.TextBlock
-    $name.Text = $app.DisplayName; $name.FontSize = 14.5; $name.TextTrimming = 'CharacterEllipsis'
+    $name.Text = $app.DisplayName; $name.FontSize = 14; $name.TextTrimming = 'CharacterEllipsis'
     $detail = New-Object Windows.Controls.TextBlock
     $size = if ($app.EstimatedSize -as [long]) { Format-Size ([long]$app.EstimatedSize * 1KB) } else { '' }
     $detail.Text = @($app.Publisher, $app.DisplayVersion, $size | Where-Object { $_ }) -join '  ·  '
-    $detail.FontSize = 12; $detail.Foreground = '#9BA3AE'; $detail.TextTrimming = 'CharacterEllipsis'; $detail.Margin = '0,2,0,0'
+    $detail.FontSize = 12; $detail.Foreground = $Theme.Muted; $detail.TextTrimming = 'CharacterEllipsis'; $detail.Margin = '0,2,0,0'
     [void]$info.Children.Add($name); [void]$info.Children.Add($detail)
     [void]$row.Children.Add($info)
     $card = New-Object Windows.Controls.Border
-    $card.Background = '#17191C'; $card.BorderBrush = '#24272C'; $card.BorderThickness = '1'; $card.CornerRadius = '10'; $card.Padding = '14,9'; $card.Margin = '0,0,0,4'
+    $card.Background = $Theme.Card; $card.BorderBrush = $Theme.Line; $card.BorderThickness = '1'; $card.CornerRadius = '12'; $card.Padding = '14,9'; $card.Margin = '0,0,0,4'
     $card.Child = $row; $card.Tag = "$($app.DisplayName) $($app.Publisher)"
     $script:InstalledCards += $card; $script:InstalledChecks += $check
     return $card
@@ -476,7 +476,7 @@ function Show-InstalledPage($Panel) {
     $list = @(Get-InstalledApps)
     $note = New-Object Windows.Controls.TextBlock
     $note.Text = "Програм: $($list.Count). Шукаю програми з Microsoft Store…"
-    $note.TextWrapping = 'Wrap'; $note.FontSize = 13; $note.Foreground = '#9BA3AE'; $note.Margin = '0,0,0,10'
+    $note.TextWrapping = 'Wrap'; $note.FontSize = 13; $note.Foreground = $Theme.Muted; $note.Margin = '0,0,0,10'
     [void]$Panel.Children.Add($note)
     foreach ($app in $list) { [void]$Panel.Children.Add((New-InstalledCard $Panel $app)) }
     $store = New-Object Windows.Controls.StackPanel
@@ -504,7 +504,7 @@ function Show-InstalledPage($Panel) {
         $view.Note.Text = "Програм: $($view.Count), з Microsoft Store: $($Result.Count)."
         if (-not $Result.Count) { return }
         $script:StoreHead = New-Object Windows.Controls.TextBlock
-        $script:StoreHead.Text = 'Microsoft Store'; $script:StoreHead.FontWeight = 'SemiBold'; $script:StoreHead.FontSize = 14; $script:StoreHead.Foreground = '#C9CED6'; $script:StoreHead.Margin = '4,14,0,8'
+        $script:StoreHead.Text = 'Microsoft Store'; $script:StoreHead.FontWeight = 'SemiBold'; $script:StoreHead.FontSize = 14; $script:StoreHead.Foreground = $Theme.Soft; $script:StoreHead.Margin = '4,14,0,8'
         [void]$view.Store.Children.Add($script:StoreHead)
         foreach ($app in $Result | Sort-Object DisplayName) { [void]$view.Store.Children.Add((New-InstalledCard $view.Panel $app)) }
         if ($script:FilterInstalled) { & $script:FilterInstalled }

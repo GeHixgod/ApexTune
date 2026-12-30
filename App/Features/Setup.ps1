@@ -1,15 +1,15 @@
-﻿# Рядок біля назви: лише версія Windows і дата останньої резервної копії, без опитування заліза
-function Get-HeaderInfo {
+﻿# Назва й видання Windows без опитування заліза
+function Get-WindowsName {
     $os = if ($script:WinBuild -ge 22000) { 'Windows 11' } else { 'Windows 10' }
-    $id = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction SilentlyContinue).EditionID
-    $edition = switch ($id) { 'Professional' { 'Pro' } 'Core' { 'Home' } default { $id } }
-    $last = Get-ChildItem -LiteralPath $SearchDirs -Directory -Filter 'Backup_*' -ErrorAction SilentlyContinue |
-        Sort-Object Name -Descending | Select-Object -First 1
-    if ($last -and $last.Name -match '^Backup_(\d{4})(\d\d)(\d\d)_') {
-        return "$os $edition $($script:WinLabel)  ·  остання резервна копія: $($Matches[3]).$($Matches[2]).$($Matches[1])"
+    $edition = switch ($script:EditionId) {
+        'Professional' { 'Pro' } 'Core' { 'Home' } 'CoreSingleLanguage' { 'Home Single Language' }
+        'ProfessionalWorkstation' { 'Pro for Workstations' } 'ProfessionalEducation' { 'Pro Education' }
+        'EnterpriseS' { 'Enterprise LTSC' } 'IoTEnterprise' { 'IoT Enterprise' } 'IoTEnterpriseS' { 'IoT Enterprise LTSC' }
+        default { $script:EditionId }
     }
-    return "$os $edition $($script:WinLabel)"
+    return "$os $edition".Trim()
 }
+function Get-HeaderInfo { "$(Get-WindowsName) $($script:WinLabel)" }
 
 # Ноутбук чи стаціонарний ПК: тип системи та тип корпусу з BIOS.
 # Батарею не враховуємо, бо ДБЖ на стаціонарному ПК теж виглядає як батарея.
@@ -31,7 +31,7 @@ function Test-Laptop {
 $SetupDir = Join-Path $Root 'Setup'
 
 $SetupSteps = @(
-    @{ K='REG';     Dir='1_Reg';     Ext='*.reg';                  T='1. Свої .reg-твіки';            D='Імпортує всі .reg з папки (наприклад, заборону драйверів через Windows Update). Відкату для них скрипт не робить.' },
+    @{ K='REG';     Dir='1_Reg';     Ext='*.reg';                  T='1. Свої .reg-твіки';            D='Спершу показує, що кожен .reg із папки додасть, змінить і видалить, а потім питає про імпорт. Відкату для них немає.' },
     @{ K='LAN';     Dir='2_LAN';     Ext='*.inf','*.exe','*.msi';  T='2. Драйвер мережі';             D='Папка з .inf встановлюється через pnputil, інсталятор .exe або .msi запускається як є. Працює без інтернету.' },
     @{ K='CHIPSET'; Dir='3_Chipset'; Ext='*.exe','*.msi';          T='3. Драйвери чипсета';           D='Визначає процесор (AMD чи Intel). Запускає інсталятор з папки, інакше відкриває сайт виробника.' },
     @{ K='GPU';     Dir='4_GPU';     Ext='*.exe';                  T='4. Драйвер відеокарти';         D='Визначає відеокарту (NVIDIA, AMD, Intel). Запускає відповідний файл з папки, інакше відкриває сайт.' },
@@ -151,6 +151,7 @@ $Sites = @{
 }
 
 function Open-Site([string[]]$Urls) {
+    $script:SiteOpened = $true
     foreach ($u in $Urls) { Log "    Відкриваю: $u" 'Yellow'; Start-Process $u }
 }
 
@@ -204,8 +205,21 @@ function Get-SetupFiles($Step) {
     foreach ($ext in $Step.Ext) { Get-ChildItem -LiteralPath $dir -Filter $ext -File -Recurse -ErrorAction SilentlyContinue }
 }
 
+# Хід поточного кроку для головного вікна: рядок ##S|крок|стан|відсоток|текст.
+# Стани: wait, run, done, warn, fail, skip, later. Частка: скільки зроблено з теперішньої частини кроку, від 0 до 1
+function Send-SetupState([string]$Key, [string]$State, [int]$Percent = 0, [string]$Text = '') {
+    if (-not $script:Ctl) { return }
+    [Console]::Out.WriteLine("##S|$Key|$State|$Percent|$(($Text -replace '\s+', ' ').Trim())"); [Console]::Out.Flush()
+}
+function Send-SetupProgress([string]$Text, [double]$Part = 0) {
+    if (-not $script:SetupKey) { return }
+    $all = [Math]::Max(1, [int]$script:SubTotal)
+    Send-SetupState $script:SetupKey 'run' ([Math]::Min(99, [int][Math]::Floor(100 * ([int]$script:SubDone + $Part) / $all))) $Text
+}
+
 function Start-Installer([string]$Path, [string[]]$Params = @()) {
     Log "  > $(Split-Path $Path -Leaf)"
+    Send-SetupProgress "Працює інсталятор $(Split-Path $Path -Leaf)" 0.7
     $a = @{ Wait = $true; PassThru = $true; WorkingDirectory = (Split-Path $Path -Parent) }
     if ($Path -like '*.msi') { $a.FilePath = 'msiexec.exe'; $a.ArgumentList = @('/i', "`"$Path`"") + $Params }
     else { $a.FilePath = $Path; if ($Params.Count) { $a.ArgumentList = $Params } }
@@ -225,7 +239,7 @@ function Start-Installer([string]$Path, [string[]]$Params = @()) {
                     return $true
                 }
             }
-            Log '    Встановлення скасовано інсталятором (код 1602). Компонент не підтверджено.' 'Yellow'
+            Log '    Встановлення скасовано інсталятором (код 1602). Компонент не підтверджено.' 'DarkYellow'
             return $false
         }
         default { Log "    Код завершення: $($p.ExitCode). Компонент не підтверджено як встановлений." 'DarkYellow'; return $false }
@@ -252,6 +266,50 @@ function Resolve-MicrosoftDownloadUrl([string]$DownloadId, [string]$FileName) {
     return $null
 }
 
+# Завантаження з видимим ходом: спершу BITS, а якщо він недоступний, звичайний запит
+function Receive-SetupFile([string]$Url, [string]$Path, [string]$Name) {
+    $say = {
+        param([long]$Got, [long]$All)
+        if ($All -gt 0) { Send-SetupProgress "Завантажую ${Name}: $(Format-Size $Got) з $(Format-Size $All)" (0.6 * $Got / $All) } else { Send-SetupProgress "Завантажую ${Name}: $(Format-Size $Got)" 0.1 }
+    }
+    $stopped = { $script:Ctl -and (Test-Path -LiteralPath "$($script:Ctl).cancel") }
+    Send-SetupProgress "Завантажую $Name"
+    $job = $null
+    try {
+        $job = Start-BitsTransfer -Source $Url -Destination $Path -TransferType Download -Asynchronous -ErrorAction Stop
+        $last = -1L; $moved = Get-Date
+        while ($true) {
+            $now = Get-BitsTransfer -JobId $job.JobId -ErrorAction Stop
+            $state = [string]$now.JobState; $got = [long]$now.BytesTransferred
+            if ($state -eq 'Transferred') { Complete-BitsTransfer -BitsJob $now -ErrorAction Stop; $job = $null; return }
+            if ($state -in 'Error', 'Cancelled', 'Suspended') { throw "BITS: $state $($now.ErrorDescription)" }
+            if ($got -ne $last) { $last = $got; $moved = Get-Date }
+            elseif (((Get-Date) - $moved).TotalSeconds -gt 45) { throw 'BITS: немає руху' }
+            if (& $stopped) { throw 'Скасовано.' }
+            # розмір ще невідомий: BITS повертає найбільше можливе число
+            & $say $got $(if ([double]$now.BytesTotal -lt 1TB) { [long]$now.BytesTotal } else { 0 })
+            Start-Sleep -Milliseconds 500
+        }
+    } catch {
+        if (& $stopped) { throw 'Скасовано.' }
+        Log '    BITS недоступний, використовую WebRequest...' 'DarkGray'
+    } finally { if ($job) { try { Get-BitsTransfer -JobId $job.JobId -ErrorAction Stop | Remove-BitsTransfer -ErrorAction Stop } catch { } } }
+    $ask = [Net.WebRequest]::Create($Url); $ask.Timeout = 30000
+    if ($ask -is [Net.HttpWebRequest]) { $ask.UserAgent = 'ApexTune'; $ask.ReadWriteTimeout = 60000 }
+    $answer = $ask.GetResponse(); $from = $null; $to = $null
+    try {
+        $from = $answer.GetResponseStream(); $to = [IO.File]::Create($Path)
+        $buffer = New-Object byte[] 262144; [long]$got = 0; $shown = [Diagnostics.Stopwatch]::StartNew()
+        while (($n = $from.Read($buffer, 0, $buffer.Length)) -gt 0) {
+            $to.Write($buffer, 0, $n); $got += $n
+            if ($shown.ElapsedMilliseconds -lt 500) { continue }
+            if (& $stopped) { throw 'Скасовано.' }
+            & $say $got ([long]$answer.ContentLength); $shown.Restart()
+        }
+        if ($answer.ContentLength -gt 0 -and $got -ne $answer.ContentLength) { throw 'Завантажений файл порожній або неповний.' }
+    } finally { foreach ($x in $to, $from, $answer) { if ($x) { $x.Dispose() } } }
+}
+
 function Get-OfficialSetupFile([string]$Name, [string]$Url, [long]$MinBytes = 100KB) {
     if (-not (Test-Path -LiteralPath $script:SetupDownloadDir)) {
         New-Item -ItemType Directory -Path $script:SetupDownloadDir -Force | Out-Null
@@ -273,16 +331,8 @@ function Get-OfficialSetupFile([string]$Name, [string]$Url, [long]$MinBytes = 10
     Log "    Завантажую $Name з Microsoft..." 'Cyan'
     try {
         try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch { }
-        $ok = $false
-        try {
-            Start-BitsTransfer -Source $Url -Destination $part -TransferType Download -ErrorAction Stop
-            $ok = $true
-        } catch {
-            Log '    BITS недоступний, використовую WebRequest...' 'DarkGray'
-            Invoke-WebRequest -Uri $Url -OutFile $part -UseBasicParsing -ErrorAction Stop
-            $ok = $true
-        }
-        if (-not $ok -or -not (Test-Path -LiteralPath $part) -or (Get-Item -LiteralPath $part).Length -lt $MinBytes) {
+        Receive-SetupFile $Url $part $Name
+        if (-not (Test-Path -LiteralPath $part) -or (Get-Item -LiteralPath $part).Length -lt $MinBytes) {
             throw 'Завантажений файл порожній або неповний.'
         }
         $sig = Get-AuthenticodeSignature -LiteralPath $part
@@ -346,14 +396,14 @@ function Test-VCRuntimeInstalled([string]$Year, [string]$Arch) {
     return $false
 }
 
-function Install-VCRuntimePackage([string]$Year, [string]$Arch, [string]$Url, [string[]]$Args) {
+function Install-VCRuntimePackage([string]$Year, [string]$Arch, [string]$Url, [string[]]$Keys) {
     if (Test-VCRuntimeInstalled $Year $Arch) {
         Log "    Visual C++ $Year $Arch вже встановлено — пропускаю." 'DarkGray'
         return
     }
     $name = "VC_$($Year)_$($Arch).exe"
     $path = Get-OfficialSetupFile $name $Url 200KB
-    if ($path) { Start-Installer $path $Args }
+    if ($path) { Start-Installer $path $Keys }
 }
 
 function Install-DirectXJune2010($LocalFiles) {
@@ -374,6 +424,7 @@ function Install-DirectXJune2010($LocalFiles) {
     New-Item -ItemType Directory -Path $tmp -Force | Out-Null
     try {
         Log '    Розпаковую пакет DirectX...' 'Cyan'
+        Send-SetupProgress 'Розпаковую пакет DirectX' 0.6
         $extract = Start-Process -FilePath $redist[0].FullName -ArgumentList @('/Q', "/T:$tmp") -Wait -PassThru
         if ($extract.ExitCode -ne 0) { throw "Помилка розпакування DirectX (код $($extract.ExitCode))." }
         $setupExe = Join-Path $tmp 'DXSETUP.exe'
@@ -400,7 +451,11 @@ function Install-VisualCRuntimes($LocalFiles) {
         @{ Year='2015+'; Arch='x86'; Pattern='*2015*x86*.exe'; Url='https://aka.ms/vc14/vc_redist.x86.exe'; Args=@('/install','/quiet','/norestart') },
         @{ Year='2015+'; Arch='x64'; Pattern='*2015*x64*.exe'; Url='https://aka.ms/vc14/vc_redist.x64.exe'; Args=@('/install','/quiet','/norestart') }
     )
+    $script:SubTotal = $map.Count; $script:SubDone = -1
     foreach ($item in $map) {
+        $script:SubDone++
+        if ($script:Ctl -and (Test-Path -LiteralPath "$($script:Ctl).cancel")) { return }
+        Send-SetupProgress "Visual C++ $($item.Year) $($item.Arch)"
         if ($item.Year -eq '2005') {
             $candidate = @($local | Where-Object { $_.FullName -match '2005' -and $_.Name -match $item.Arch }) | Select-Object -First 1
             if (Test-VCRuntimeInstalled '2005' $item.Arch) { Log "    Visual C++ 2005 $($item.Arch) вже встановлено — пропускаю." 'DarkGray' }
@@ -430,9 +485,12 @@ function Invoke-SetupStep($Step) {
         'REG' {
             if (-not $files) { Log "    Немає .reg у Setup\$($Step.Dir)." 'DarkYellow'; return }
             $files | ForEach-Object { Log "    $($_.Name)" }
-            if (-not (Ask-YN "Імпортувати в реєстр ці файли? Відкату для них немає.`n`n$(@($files | ForEach-Object { $_.Name }) -join "`n")")) { Log '    Імпорт пропущено.' 'DarkGray'; return }
-            $failed = 0
+            Send-SetupProgress 'Чекаю на вашу відповідь'
+            # головне вікно покаже, що кожен файл додасть, змінить і видалить
+            if ((Show-Msg (@($files | ForEach-Object { $_.FullName }) -join "`n") 'ApexTune' 'Reg' 'Question') -ne 'Yes') { Log '    Імпорт пропущено.' 'DarkGray'; $script:StepSkipped = 'Імпорт пропущено'; return }
+            $failed = 0; $script:SubTotal = $files.Count; $script:SubDone = -1
             foreach ($f in $files) {
+                $script:SubDone++; Send-SetupProgress "Імпортую $($f.Name)"
                 reg.exe import "$($f.FullName)"
                 if ($LASTEXITCODE -ne 0) { $failed++; Log "    Помилка імпорту: $($f.Name)" 'Red' }
             }
@@ -452,9 +510,16 @@ function Invoke-SetupStep($Step) {
                 return
             }
             if ($files | Where-Object Extension -eq '.inf') {
+                Send-SetupProgress 'Windows встановлює драйвери з папки' 0.3
                 pnputil.exe /add-driver (Join-Path (Join-Path $SetupDir $Step.Dir) '*.inf') /subdirs /install
-                Log "    pnputil: код $LASTEXITCODE (0 або 3010 означає успіх)."
-            } else { foreach ($f in $files) { Start-Installer $f.FullName } }
+                # 3010 і 1641: треба перезавантажити; 259: такі самі або новіші драйвери вже стоять
+                switch ($LASTEXITCODE) {
+                    0       { Log '    Драйвери встановлено.' 'Green' }
+                    { $_ -in 3010, 1641 } { Log '    Драйвери встановлено. Перезавантажте ПК, щоб вони запрацювали.' 'Green' }
+                    259     { Log '    Нових драйверів немає: для пристроїв цього ПК такі самі або новіші вже встановлено.' }
+                    default { Log "    Windows не встановила драйвери (pnputil, код $LASTEXITCODE)." 'Red' }
+                }
+            } else { $script:SubTotal = $files.Count; $script:SubDone = -1; foreach ($f in $files) { $script:SubDone++; Start-Installer $f.FullName } }
         }
         'CHIPSET' {
             $cpu = $hw.Cpu
@@ -465,7 +530,8 @@ function Invoke-SetupStep($Step) {
             $other = if ($cpu -eq 'AMD') { 'intel' } else { 'amd' }
             $fit = @($files | Where-Object Name -notmatch $other)
             if ($fit) {
-                $results = @($fit | ForEach-Object { Start-Installer $_.FullName })
+                $script:SubTotal = $fit.Count; $script:SubDone = -1
+                $results = @($fit | ForEach-Object { $script:SubDone++; Start-Installer $_.FullName })
                 return ($results.Count -gt 0 -and @($results | Where-Object { $_ -eq $false }).Count -eq 0)
             } else {
                 Open-Site $Sites["Chipset$cpu"]
@@ -565,7 +631,16 @@ function Invoke-Setup([string[]]$Keys) {
             $remainingKeys = @($selected[($i + 1)..($selected.Count - 1)] | ForEach-Object { $_.K })
             $checkpointSaved = Save-SetupResume $remainingKeys
         }
+        Start-Step
+        $script:SetupKey = $s.K; $script:SubTotal = 1; $script:SubDone = 0; $script:SiteOpened = $false; $script:StepSkipped = ''
+        Send-SetupState $s.K 'run'
         try { $stepResult = Invoke-SetupStep $s } catch { $stepResult = $false; Log "    Помилка: $($_.Exception.Message)" 'Red' }
+        $script:SetupKey = ''
+        if ($script:StepErrors) { Send-SetupState $s.K 'fail' 100 $script:StepErrors[0] }
+        elseif ($script:StepSkipped) { Send-SetupState $s.K 'skip' 100 $script:StepSkipped }
+        elseif ($script:SiteOpened) { Send-SetupState $s.K 'warn' 100 'Відкрито сайт: завантажте драйвер і встановіть його самі' }
+        elseif ($script:StepWarnings) { Send-SetupState $s.K 'warn' 100 $script:StepWarnings[0] }
+        else { Send-SetupState $s.K 'done' 100 }
         $done++
         [Console]::Out.WriteLine("##P|$done|$total|DONE|$($s.T)"); [Console]::Out.Flush()
 
@@ -573,6 +648,7 @@ function Invoke-Setup([string[]]$Keys) {
         # Якщо користувач перезавантажить ПК пізніше, продовження буде доступне в меню.
         if ($s.K -eq 'CHIPSET' -and $i -lt ($selected.Count - 1)) {
             if ($checkpointSaved -and $stepResult -eq $true) {
+                foreach ($k in $remainingKeys) { Send-SetupState $k 'later' }
                 $msg = "Драйвер чипсета оброблено. Для коректного застосування змін рекомендується перезавантажити ПК.`n`nПерезавантажити зараз?`n`nЯкщо вибрати «Ні», контрольна точка залишиться збереженою — після перезапуску відкрийте ApexTune і натисніть «Продовжити встановлення»."
                 if ((Show-Msg ($msg) ('ApexTune') ('YesNo') ('Question')) -eq 'Yes') {
                     if (Register-SetupResumeStartup) {

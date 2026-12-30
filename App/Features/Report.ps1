@@ -22,7 +22,7 @@ function Get-PrivateNames {
 }
 
 # Повертає шлях до готового архіву
-function New-ProblemReport([string[]]$Applied, [string]$Note) {
+function New-ProblemReport([string[]]$Applied, [string]$Note, [string[]]$Unknown) {
     $names = @(Get-PrivateNames | Where-Object { $_ } | Select-Object -Unique)
     $stage = Join-Path $env:TEMP ('ApexTune_report_' + [guid]::NewGuid().ToString('N'))
     $null = New-Item -ItemType Directory -Path $stage, $ReportDir -Force -ErrorAction Stop
@@ -34,6 +34,7 @@ function New-ProblemReport([string[]]$Applied, [string]$Note) {
         }
         if ($Note) { $lines += "Останнє завдання: $Note" }
         $lines += '', 'Застосовані пункти:', $(if ($Applied) { ($Applied | Sort-Object) -join ', ' } else { 'немає' })
+        if ($Unknown) { $lines += '', 'Не вдалося перевірити:', (($Unknown | Sort-Object) -join ', ') }
         [IO.File]::WriteAllText((Join-Path $stage 'info.txt'), (Hide-PrivateData ($lines -join "`r`n") $names), $utf)
         $logs = @(Get-ChildItem -LiteralPath $LogDir -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^ApexTune_.*\.(txt|json)$' } | Sort-Object LastWriteTime -Descending | Select-Object -First 10)
         $logs += @(Get-ChildItem -LiteralPath $LogDir -Filter 'startup.txt' -File -ErrorAction SilentlyContinue)
@@ -48,8 +49,8 @@ function New-ProblemReport([string[]]$Applied, [string]$Note) {
     } finally { Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
-function Show-ProblemReport([string[]]$Applied, [string]$Note) {
-    try { $zip = New-ProblemReport $Applied $Note } catch { (Show-Msg "Не вдалося зібрати файл: $($_.Exception.Message)" 'ApexTune' 'OK' 'Error') | Out-Null; return }
+function Show-ProblemReport([string[]]$Applied, [string]$Note, [string[]]$Unknown) {
+    try { $zip = New-ProblemReport $Applied $Note $Unknown } catch { (Show-Msg "Не вдалося зібрати файл: $($_.Exception.Message)" 'ApexTune' 'OK' 'Error') | Out-Null; return }
     $answer = Show-Msg "Файл готовий:`n$zip`n`nУ ньому останні журнали, версії ApexTune і Windows, назви процесора й відеокарти та список застосованих пунктів. Імена користувачів, назву ПК, пошту й мережеві адреси прибрано. Перегляньте вміст, перш ніж викладати його публічно.`n`nApexTune нічого не надсилає сам. Додайте файл до звернення на GitHub і опишіть, що сталося." 'Повідомити про помилку' 'Choice:Показати файл|Відкрити GitHub!Закрити' 'Information'
     if ($answer -eq 'Відкрити GitHub') { Start-Process explorer.exe 'https://github.com/GeHixgod/ApexTune/issues/new' }
     if ($answer -like '*файл*' -or $answer -like '*GitHub*') { Start-Process explorer.exe "/select,`"$zip`"" }

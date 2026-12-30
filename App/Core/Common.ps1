@@ -12,6 +12,7 @@ function Info([string]$m, [string]$c = 'Gray') {
 
 $cv = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction SilentlyContinue
 $script:WinBuild = [int]$cv.CurrentBuildNumber
+$script:EditionId = [string]$cv.EditionID
 $script:WinLabel = "$($cv.DisplayVersion) (build $($cv.CurrentBuildNumber).$($cv.UBR))"
 
 # ---------------------------------------------------------------------
@@ -38,84 +39,109 @@ function Log([string]$Msg, [string]$Color = 'Gray') {
     }
 }
 
-function Add-Undo([string]$Type, [string]$Target, [string]$Name = '', [string]$Kind = '', [string]$Old = '') {
-    [pscustomobject]@{ Type = $Type; Target = $Target; Name = $Name; Kind = $Kind; Old = $Old; Item = $script:CurrentItem } |
-        Export-Csv -Path $script:UndoPath -Append -NoTypeInformation -Encoding UTF8
+# Запис для відкату робиться ДО зміни: якщо роботу обірвуть, буде видно, що могло змінитися.
+# Old і New: що було і що ставить ApexTune. Порожній Time означає недописаний рядок.
+function Add-Undo([string]$Type, [string]$Target, [string]$Name = '', [string]$Kind = '', [string]$Old = '', [string]$New = '', [string]$OldKind = '') {
+    [pscustomobject]@{ Type = $Type; Target = $Target; Name = $Name; Kind = $Kind; Old = $Old; Item = $script:CurrentItem
+                       New = $New; OldKind = $OldKind; Undone = ''; Time = (Get-Date).ToString('s') } |
+        Export-Csv -LiteralPath $script:UndoPath -Append -NoTypeInformation -Encoding UTF8 -ErrorAction Stop
 }
 
+# Значення реєстру як текст для журналу: без розгортання %змінних% і разом із типом
+function Read-RegText([string]$Path, [string]$Name) {
+    $key = Get-Item -LiteralPath $Path -ErrorAction SilentlyContinue
+    if (-not $key -or $Name -notin $key.GetValueNames()) { return @{ Text = '<absent>'; Kind = '' } }
+    $value = $key.GetValue($Name, $null, 'DoNotExpandEnvironmentNames'); $kind = [string]$key.GetValueKind($Name)
+    $text = switch ($kind) { 'Binary' { @($value) -join ',' } 'MultiString' { @($value) -join "`n" } default { [string]$value } }
+    return @{ Text = $text; Kind = $kind }
+}
+
+# HKCU: і HKLM: читаємо напряму: командлети PowerShell у багато разів повільніші, а пунктів десятки
 function Get-RegValue([string]$Path, [string]$Name) {
+    try {
+        if ($Path -match '^HK(CU|LM):\\') {
+            $hive = if ($Matches[1] -eq 'CU') { 'HKEY_CURRENT_USER\' } else { 'HKEY_LOCAL_MACHINE\' }
+            return [Microsoft.Win32.Registry]::GetValue($hive + $Path.Substring(6), $(if ($Name -eq '(default)') { '' } else { $Name }), $null)
+        }
+    } catch { return $null }
     try { return (Get-ItemProperty -LiteralPath $Path -Name $Name -ErrorAction Stop).$Name } catch { return $null }
+}
+
+# Значення для журналу: коротко й одним рядком
+function Format-RegValue($Value) {
+    if ($null -eq $Value -or [string]$Value -in '', '<absent>') { return 'немає' }
+    $text = @($Value) -join ','
+    if ($text.Length -gt 60) { $text = $text.Substring(0, 57) + '...' }
+    return $text
 }
 
 function Set-Reg {
     param([string]$Path, [string]$Name, $Value, [string]$Kind = 'DWord', [switch]$NoUndo)
+    if ($script:Tracing) { Add-Trace 'reg' $Path $Name $Kind (@($Value) -join ','); return }
     try {
-        $old = '<absent>'
-        $exists = Test-Path -LiteralPath $Path
-        if ($exists) {
-            $cur = Get-ItemProperty -LiteralPath $Path -Name $Name -ErrorAction SilentlyContinue
-            if ($null -ne $cur -and $null -ne $cur.$Name) {
-                $curVal = $cur.$Name
-                $same = switch ($Kind) {
-                    'DWord'  { ($curVal -as [int64]) -eq ([int64]$Value) }
-                    'Binary' { (@($curVal) -join ',') -eq (@($Value) -join ',') }
-                    default  { [string]$curVal -eq [string]$Value }
-                }
-                if ($same) { $script:Skipped++; return }
-                $old = if ($Kind -eq 'Binary') { @($curVal) -join ',' } else { [string]$curVal }
+        $curVal = Get-RegValue $Path $Name
+        if ($null -ne $curVal) {
+            $same = switch ($Kind) {
+                'DWord'  { ($curVal -as [int64]) -eq ([int64]$Value) }
+                'Binary' { (@($curVal) -join ',') -eq (@($Value) -join ',') }
+                default  { [string]$curVal -eq [string]$Value }
             }
+            if ($same) { $script:Skipped++; return }
         }
-        if ($script:Scan) { Add-Plan "$Path\${Name}: $(Format-PlanValue $old) → $(Format-PlanValue $Value)"; $script:Pending++; return }
-        if (-not $exists) { New-Item -Path $Path -Force | Out-Null }
-        if (-not $NoUndo) { Add-Undo 'reg' $Path $Name $Kind $old }
-        Log "reg: $Path\$Name = $Value"
+        if ($script:Scan) { Add-Pending $Name; return }
+        if (-not (Test-Path -LiteralPath $Path)) { New-Item -Path $Path -Force | Out-Null }
+        $was = Read-RegText $Path $Name
+        if (-not $NoUndo) { Add-Undo 'reg' $Path $Name $Kind $was.Text $(@($Value) -join ',') $was.Kind }
+        Log "reg: $Path\${Name}: $(Format-RegValue $was.Text) → $(Format-RegValue $Value)"
         Set-ItemProperty -LiteralPath $Path -Name $Name -Value $Value -Type $Kind -ErrorAction Stop
     } catch {
+        if ($script:Scan) { Set-Unsure $_.Exception.Message; return }
         Log (Tr 'warnReg' $Path $Name ($_.Exception.Message)) 'DarkYellow'
     }
 }
 
 function Disable-Svc([string]$Name) {
+    if ($script:Tracing) { Add-Trace 'service' $Name '' '' 'Disabled'; return }
     try {
-        $s = Get-Service -Name $Name -ErrorAction SilentlyContinue
+        $s = Get-Service -Name $Name -ErrorAction SilentlyContinue -ErrorVariable miss
+        if (-not $s -and (Test-NoAnswer $miss)) { throw $miss[0] }
         if (-not $s -or $s.StartType -eq 'Disabled') { $script:Skipped++; return }
-        if ($script:Scan) { Add-Plan "служба ${Name}: $($s.StartType) → вимкнена"; $script:Pending++; return }
+        if ($script:Scan) { Add-Pending $Name; return }
         $kind = [string]$s.StartType
         if ($kind -eq 'Automatic') {
             $d = (Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Services\$Name" -ErrorAction SilentlyContinue).DelayedAutostart
             if ($d -eq 1) { $kind = 'AutomaticDelayed' }
         }
-        Add-Undo 'service' $Name '' '' $kind
+        # Kind: чи служба працювала, щоб відкат запустив її знову
+        Add-Undo 'service' $Name '' $(if ($s.Status -eq 'Running') { 'Running' }) $kind 'Disabled'
         Stop-Service -Name $Name -Force -ErrorAction SilentlyContinue
         Set-Service -Name $Name -StartupType Disabled -ErrorAction Stop
         Log (Tr 'svcOff' $Name)
     } catch {
+        if ($script:Scan) { Set-Unsure $_.Exception.Message; return }
         Log (Tr 'warnSvc' $Name ($_.Exception.Message)) 'DarkYellow'
     }
 }
 
 function Disable-Task([string]$Path, [string]$Name) {
+    if ($script:Tracing) { Add-Trace 'task' $Path $Name '' 'Disabled'; return }
     try {
-        $t = Get-ScheduledTask -TaskPath $Path -TaskName $Name -ErrorAction SilentlyContinue
+        if ($script:Scan -and $script:SlowState.Tasks) {
+            $state = $script:SlowState.Tasks["$Path$Name"]
+            if (-not $state -or $state -eq 'Disabled') { $script:Skipped++ } else { Add-Pending $Name }
+            return
+        }
+        $t = Get-ScheduledTask -TaskPath $Path -TaskName $Name -ErrorAction SilentlyContinue -ErrorVariable miss
+        if (-not $t -and (Test-NoAnswer $miss)) { throw $miss[0] }
         if (-not $t -or $t.State -eq 'Disabled') { $script:Skipped++; return }
-        if ($script:Scan) { Add-Plan "завдання $Path$Name → вимкнено"; $script:Pending++; return }
-        Add-Undo 'task' $Path $Name
+        if ($script:Scan) { Add-Pending $Name; return }
+        Add-Undo 'task' $Path $Name '' 'Enabled' 'Disabled'
         Log "task: вимкнути $Path$Name"
         Disable-ScheduledTask -InputObject $t -ErrorAction Stop | Out-Null
     } catch {
+        if ($script:Scan) { Set-Unsure $_.Exception.Message; return }
         Log (Tr 'warnStep' ($_.Exception.Message)) 'DarkYellow'
     }
-}
-
-# Папки, які чистять «Temp» і «Кеш шейдерів». Ті самі папки вимірює головне вікно
-function Get-CleanFolders([string]$Key) {
-    $low = Join-Path (Split-Path $env:LOCALAPPDATA) 'LocalLow'
-    $list = if ($Key -eq 'CLEAN') { [string]$env:TEMP, "$env:SystemRoot\Temp" }
-    else {
-        foreach ($p in 'D3DSCache', 'NVIDIA\DXCache', 'NVIDIA\GLCache', 'AMD\DxCache', 'AMD\DxcCache', 'AMD\Dx9Cache', 'AMD\VkCache', 'AMD\GLCache') { Join-Path $env:LOCALAPPDATA $p }
-        foreach ($p in 'NVIDIA\PerDriverVersion\DXCache', 'NVIDIA\PerDriverVersion\GLCache', 'Intel\ShaderCache') { Join-Path $low $p }
-    }
-    return @($list | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -Unique)
 }
 
 # Розмір папок у байтах; посилання на інші місця не рахуємо
@@ -143,45 +169,25 @@ function Format-Size([long]$Bytes) {
     return '{0:0} КБ' -f [Math]::Ceiling($Bytes / 1KB)
 }
 
-# Що саме можна видалити в цих папках. У Temp лишаємо все, що створювали чи змінювали
-# за останню добу: це можуть бути файли встановлення, яке чекає на перезавантаження.
-$CleanTargets = {
-    param([string[]]$Folders, [int]$Hours)
-    $since = (Get-Date).AddHours(-$Hours)
-    foreach ($folder in $Folders) {
-        foreach ($item in @(Get-ChildItem -LiteralPath $folder -Force -ErrorAction SilentlyContinue)) {
-            # ApexTune_*: файли завдання, яке зараз виконується. Посилання на інші місця не чіпаємо
-            if ($item.Name -like 'ApexTune_*' -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { continue }
-            if ($Hours) {
-                if ($item.LastWriteTime -gt $since -or $item.CreationTime -gt $since) { continue }
-                if ($item.PSIsContainer) {
-                    $fresh = $false
-                    try {
-                        foreach ($e in $item.EnumerateFileSystemInfos('*', [IO.SearchOption]::AllDirectories)) {
-                            if ($e.LastWriteTime -gt $since -or $e.CreationTime -gt $since) { $fresh = $true; break }
-                        }
-                    } catch { $fresh = $true }
-                    if ($fresh) { continue }
-                }
-            }
-            $item.FullName
-        }
-    }
+# --- чого про стан пункту не можна сказати «застосовано» чи «ні» ---
+# Windows не відповіла: стан невідомий, а не «застосовано». Поза перевіркою це помилка кроку
+function Set-Unsure([string]$Why) {
+    if ($script:Tracing) { return }
+    if (-not $script:Scan) { throw $Why }
+    if (-not $script:Unsure) { $script:Unsure = $Why.Trim() }
 }
-$CleanHours = @{ CLEAN = 24; CLEANPLUS = 0 }
-
-function Clear-Folders([string]$Key) {
-    $targets = @(& $CleanTargets @(Get-CleanFolders $Key) $CleanHours[$Key])
-    if (-not $targets.Count) { $script:StepInfo = 'Немає чого видаляти.'; Log "    $($script:StepInfo)" 'Green'; return }
-    $before = Get-FolderSize $targets
-    foreach ($t in $targets) { Remove-Item -LiteralPath $t -Recurse -Force -ErrorAction SilentlyContinue }
-    $left = Get-FolderSize @($targets | Where-Object { Test-Path -LiteralPath $_ })
-    $script:StepInfo = "Звільнено $(Format-Size ([Math]::Max(0, $before - $left)))."
-    if ($left -gt 1MB) { $script:StepInfo += " Ще $(Format-Size $left) зайняті програмами, які зараз працюють." }
-    Log "    $($script:StepInfo)" 'Green'
+# На цьому ПК пункт нічого не змінить
+function Set-NoUse([string]$Why) {
+    if ($script:Tracing) { return }
+    if ($script:Scan) { $script:NoUse = $Why } else { Log $Why 'DarkYellow' }
 }
+# Ще не так, як ставить ApexTune. Назви потрібні журналу, якщо Windows не прийняла зміну
+function Add-Pending([string]$What) { $script:Pending++; if ($What) { $script:NotYet += @($What) } }
+# Командлет нічого не повернув: такого у Windows немає чи вона не відповіла?
+function Test-NoAnswer($Errors) { [bool]@($Errors | Where-Object { $_ -and $_.CategoryInfo -and [string]$_.CategoryInfo.Category -ne 'ObjectNotFound' }).Count }
 
 function Act([bool]$Needed, [scriptblock]$Do) {
+    if ($script:Tracing) { return }
     if (-not $Needed) { $script:Skipped++; return }
     if ($script:Scan) { $script:Pending++; return }
     & $Do
@@ -190,15 +196,15 @@ function Act([bool]$Needed, [scriptblock]$Do) {
 function Begin-Group { $script:Skipped = 0 }
 function End-Group { if ($script:Skipped -gt 0) { Log (Tr 'skipInfo' $script:Skipped) 'DarkGray' } }
 
-# Результати кроків для підсумку: ok / warn / fail / skip / cancel
-function Start-Step { $script:StepErrors = @(); $script:StepWarnings = @(); $script:StepInfo = '' }
+# Результати кроків для підсумку: ok / boot (чекає на перезавантаження) / warn / fail / skip / cancel
+function Start-Step { $script:StepErrors = @(); $script:StepWarnings = @(); $script:StepInfo = ''; $script:StepBoot = $false }
 function Add-Result([string]$Id, [string]$Title, [string]$State, [string]$Note = '') {
     $script:Results += @([pscustomobject]@{ Id = $Id; Title = $Title; State = $State; Note = $Note })
 }
 function Complete-Step([string]$Id, [string]$Title) {
     if ($script:StepErrors) { Add-Result $Id $Title 'fail' ($script:StepErrors -join "`n") }
     elseif ($script:StepWarnings) { Add-Result $Id $Title 'warn' ($script:StepWarnings -join "`n") }
-    else { Add-Result $Id $Title 'ok' $script:StepInfo }
+    else { Add-Result $Id $Title $(if ($script:StepBoot) { 'boot' } else { 'ok' }) $script:StepInfo }
     return $script:Results[-1].State
 }
 
@@ -214,6 +220,86 @@ function Find-PerformancePlan([string[]]$Guids, [hashtable]$Names) {
     return $null
 }
 
+# Активний план живлення і той, який поставить ApexTune
+function Get-PowerPlans {
+    $said = if ($script:SlowState.Plans) { $script:SlowState.Plans } else { @{ Active = (powercfg.exe /getactivescheme 2>$null | Out-String); List = (powercfg.exe /list 2>$null | Out-String) } }
+    $active = if ($said.Active -match '([0-9a-fA-F-]{36})') { $Matches[1] } else { $null }
+    $guids = @([regex]::Matches($said.List, '[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}') | ForEach-Object { $_.Value })
+    $names = @{}
+    foreach ($g in $guids) { $names[$g] = [string](Get-RegValue "HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes\$g" 'FriendlyName') }
+    return @{ Active = $active; Known = $guids.Count -gt 0; Target = (Find-PerformancePlan $guids $names) }
+}
+
+# Те, на що Windows відповідає повільно. Під час запуску питаємо про це у фоні, щоб вікно не завмирало.
+# Працює в окремому середовищі. Чого не вдалося дізнатися, того в таблиці немає: тоді пункт перевіриться звичайним способом.
+$SlowCheck = {
+    $r = @{}
+    try {
+        $f = @{ Recall = 'NotPresent'; SMB1Protocol = 'NotPresent' }
+        foreach ($x in @(Get-CimInstance Win32_OptionalFeature -Filter "Name='Recall' OR Name='SMB1Protocol'" -ErrorAction Stop)) {
+            if ($x.InstallState -eq 1) { $f[[string]$x.Name] = 'Enabled' } elseif ($x.InstallState -eq 2) { $f[[string]$x.Name] = 'Disabled' }
+        }
+        $r.Features = $f
+    } catch { }
+    try {
+        $dg = Get-CimInstance -Namespace 'root\Microsoft\Windows\DeviceGuard' -ClassName Win32_DeviceGuard -ErrorAction Stop
+        $r.HvciOff = -not (@($dg.SecurityServicesConfigured) -contains 2) -and -not (@($dg.SecurityServicesRunning) -contains 2)
+    } catch { }
+    try {
+        $t = @{}
+        foreach ($p in '\Microsoft\Windows\Application Experience\', '\Microsoft\Windows\Customer Experience Improvement Program\') {
+            foreach ($x in @(Get-ScheduledTask -TaskPath $p -ErrorAction Stop)) { $t["$p$($x.TaskName)"] = [string]$x.State }
+        }
+        if ($t.Count) { $r.Tasks = $t }
+    } catch { }
+    try {
+        $p = @{ Active = (powercfg.exe /getactivescheme 2>$null | Out-String); List = (powercfg.exe /list 2>$null | Out-String) }
+        if ($p.Active -and $p.List) { $r.Plans = $p }
+    } catch { }
+    try {
+        # тип системи та корпусу з BIOS, як у Test-Laptop
+        $r.Laptop = (Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).PCSystemType -eq 2 -or
+            [bool]@(@((Get-CimInstance Win32_SystemEnclosure -ErrorAction Stop).ChassisTypes) | Where-Object { $_ -in 8, 9, 10, 11, 14, 30, 31, 32 }).Count
+    } catch { }
+    $r
+}
+# Пункти, які чекають на цю відповідь
+$SlowKeys = 'COREISO', 'PR_CEIP', 'POWERPLAN', 'PR_RECALL', 'HD_SMB1'
+
+# Клас із функціями Windows. Add-Type щоразу запускав би компілятор, а це найдовша частина запуску.
+# Methods: бібліотека, функція, що повертає, типи параметрів
+function New-NativeType([string]$Name, [object[]]$Methods) {
+    if (-not $script:Native) { $script:Native = @{} }
+    if (-not $script:Native[$Name]) {
+        $box = [Reflection.Emit.AssemblyBuilder]::DefineDynamicAssembly((New-Object Reflection.AssemblyName "ApexTune.$Name"), [Reflection.Emit.AssemblyBuilderAccess]::Run)
+        $class = $box.DefineDynamicModule($Name).DefineType("ApexTune.$Name", [Reflection.TypeAttributes]'Public, Class')
+        foreach ($m in $Methods) {
+            $f = $class.DefinePInvokeMethod($m[1], $m[0], [Reflection.MethodAttributes]'Public, Static, PinvokeImpl', [Reflection.CallingConventions]::Standard,
+                $m[2], [type[]]$m[3], [Runtime.InteropServices.CallingConvention]::Winapi, [Runtime.InteropServices.CharSet]::Unicode)
+            $f.SetImplementationFlags([Reflection.MethodImplAttributes]::PreserveSig)
+        }
+        $script:Native[$Name] = $class.CreateType()
+    }
+    return $script:Native[$Name]
+}
+
+function Get-ShellApi {
+    New-NativeType 'Shell' @(
+        @('shell32.dll', 'SetCurrentProcessExplicitAppUserModelID', [int], @([string])),
+        @('kernel32.dll', 'GetConsoleWindow', [IntPtr], @()),
+        @('user32.dll', 'SendMessageW', [IntPtr], @([IntPtr], [int], [IntPtr], [IntPtr])),
+        @('dwmapi.dll', 'DwmSetWindowAttribute', [int], @([IntPtr], [int], [int].MakeByRefType(), [int]))
+    )
+}
+
+# Темний рядок заголовка; старі Windows цього не вміють
+function Set-DarkTitle($Window) {
+    try {
+        $on = 1
+        [void](Get-ShellApi)::DwmSetWindowAttribute((New-Object Windows.Interop.WindowInteropHelper($Window)).Handle, 20, [ref]$on, 4)
+    } catch { }
+}
+
 # Кеш CIM для швидкого старту (без повторних повільних запитів)
 function Get-ComputerSystemCached {
     if ($null -eq $script:ComputerSystemCache) {
@@ -227,8 +313,10 @@ function Preload-FeatureStates([string[]]$Names) {
     $missing = @($Names | Where-Object { $_ -and -not $script:FeatureStateCache.ContainsKey($_) })
     if (-not $missing.Count) { return }
     $filter = ($missing | ForEach-Object { "Name='$_'" }) -join ' OR '
+    foreach ($n in $missing) { $script:FeatureStateCache[$n] = 'Unknown' }
+    try { $list = @(Get-CimInstance Win32_OptionalFeature -Filter $filter -ErrorAction Stop) } catch { return }
     foreach ($n in $missing) { $script:FeatureStateCache[$n] = 'NotPresent' }
-    foreach ($f in @(Get-CimInstance Win32_OptionalFeature -Filter $filter -ErrorAction SilentlyContinue)) {
+    foreach ($f in $list) {
         if ($f.InstallState -eq 1) { $script:FeatureStateCache[$f.Name] = 'Enabled' }
         elseif ($f.InstallState -eq 2) { $script:FeatureStateCache[$f.Name] = 'Disabled' }
     }
@@ -238,10 +326,15 @@ function Preload-FeatureStates([string[]]$Names) {
 function Get-FeatureState([string]$Name) {
     if (-not $script:FeatureStateCache) { $script:FeatureStateCache = @{} }
     if ($script:FeatureStateCache.ContainsKey($Name)) { return $script:FeatureStateCache[$Name] }
-    $f = Get-CimInstance Win32_OptionalFeature -Filter "Name='$Name'" -ErrorAction SilentlyContinue
-    $state = if ($f.InstallState -eq 1) { 'Enabled' } elseif ($f.InstallState -eq 2) { 'Disabled' } else { 'NotPresent' }
-    $script:FeatureStateCache[$Name] = $state
-    return $state
+    Preload-FeatureStates @($Name)
+    return $script:FeatureStateCache[$Name]
+}
+
+# Після зміни питаємо DISM: лише він знає стан «вимкнеться після перезавантаження»
+function Update-FeatureState([string]$Name) {
+    $state = try { [string](Get-WindowsOptionalFeature -Online -FeatureName $Name -ErrorAction Stop).State } catch { '' }
+    if (-not $script:FeatureStateCache) { $script:FeatureStateCache = @{} }
+    $script:FeatureStateCache[$Name] = if ($state) { $state } else { 'Unknown' }
 }
 
 function Get-RecallState { Get-FeatureState 'Recall' }
@@ -276,34 +369,37 @@ function Set-AdsOff {
 # Фактичний стан HAGS від графічного драйвера (коли в реєстрі немає значення)
 function Test-HagsOn {
     try {
-        if (-not ('ApexTune.Hags' -as [type])) {
-            Add-Type -TypeDefinition @'
-using System; using System.Runtime.InteropServices;
-namespace ApexTune { public static class Hags {
-  [StructLayout(LayoutKind.Sequential)] struct Info { public uint h; public uint lo; public int hi; public uint n; public int p; }
-  [StructLayout(LayoutKind.Sequential)] struct List { public uint n; public IntPtr a; }
-  [StructLayout(LayoutKind.Sequential)] struct Query { public uint h; public int type; public IntPtr data; public uint size; }
-  [DllImport("gdi32.dll")] static extern int D3DKMTEnumAdapters2(ref List l);
-  [DllImport("gdi32.dll")] static extern int D3DKMTQueryAdapterInfo(ref Query q);
-  public static bool On() {
-    var l = new List(); if (D3DKMTEnumAdapters2(ref l) != 0) return false;
-    int s = Marshal.SizeOf(typeof(Info)); l.a = Marshal.AllocHGlobal(s * (int)l.n); IntPtr d = Marshal.AllocHGlobal(4);
-    try {
-      if (D3DKMTEnumAdapters2(ref l) != 0) return false;
-      for (int i = 0; i < l.n; i++) {
-        var a = (Info)Marshal.PtrToStructure(IntPtr.Add(l.a, i * s), typeof(Info));
-        Marshal.WriteInt32(d, 0);
-        var q = new Query { h = a.h, type = 70, data = d, size = 4 };
-        if (D3DKMTQueryAdapterInfo(ref q) == 0 && (Marshal.ReadInt32(d) & 2) != 0) return true;
-      }
-      return false;
-    } finally { Marshal.FreeHGlobal(l.a); Marshal.FreeHGlobal(d); }
-  }
-}}
-'@
-        }
-        return [ApexTune.Hags]::On()
+        $api = New-NativeType 'Hags' @(@('gdi32.dll', 'D3DKMTEnumAdapters2', [int], @([IntPtr])), @('gdi32.dll', 'D3DKMTQueryAdapterInfo', [int], @([IntPtr])))
+        $m = [Runtime.InteropServices.Marshal]; $word = [IntPtr]::Size; $one = 20
+        # список: кількість, далі адреса масиву; адаптер: 20 байтів, номер на початку; запит: номер, тип, адреса відповіді, її розмір
+        $list = $m::AllocHGlobal(2 * $word); $query = $m::AllocHGlobal(8 + 2 * $word); $answer = $m::AllocHGlobal(4); $all = [IntPtr]::Zero
+        try {
+            $m::WriteInt32($list, 0, 0); $m::WriteIntPtr($list, $word, [IntPtr]::Zero)
+            if ($api::D3DKMTEnumAdapters2($list) -ne 0) { return $false }
+            $count = $m::ReadInt32($list)
+            if ($count -le 0) { return $false }
+            $all = $m::AllocHGlobal($one * $count); $m::WriteIntPtr($list, $word, $all)
+            if ($api::D3DKMTEnumAdapters2($list) -ne 0) { return $false }
+            for ($i = 0; $i -lt [Math]::Min($count, $m::ReadInt32($list)); $i++) {
+                $m::WriteInt32($answer, 0)
+                $m::WriteInt32($query, 0, $m::ReadInt32($all, $i * $one)); $m::WriteInt32($query, 4, 70)
+                $m::WriteIntPtr($query, 8, $answer); $m::WriteInt32($query, 8 + $word, 4)
+                if ($api::D3DKMTQueryAdapterInfo($query) -eq 0 -and ($m::ReadInt32($answer) -band 2)) { return $true }
+            }
+            return $false
+        } finally { foreach ($p in $list, $query, $answer, $all) { if ($p -ne [IntPtr]::Zero) { $m::FreeHGlobal($p) } } }
     } catch { return $false }
+}
+
+# Каже відкритим вікнам, що змінилися кольори Windows: інакше темна тема з'явилася б лише після входу
+function Send-ThemeChange {
+    try {
+        if (-not ('ApexTune.Colors' -as [type])) {
+            Add-Type -Namespace ApexTune -Name Colors -MemberDefinition '[System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] public static extern System.IntPtr SendMessageTimeout(System.IntPtr h, uint m, System.IntPtr w, string l, uint f, uint t, out System.IntPtr r);'
+        }
+        $answer = [IntPtr]::Zero
+        [void][ApexTune.Colors]::SendMessageTimeout([IntPtr]0xFFFF, 0x1A, [IntPtr]::Zero, 'ImmersiveColorSet', 2, 1000, [ref]$answer)
+    } catch { }
 }
 
 # Кооперативне керування фоновим завданням. Перевіряється лише між

@@ -1,7 +1,7 @@
 ﻿# Вбудовані програми, які можна видалити: пакет -> назва для вікна вибору
 $BundledApps = [ordered]@{
     'Clipchamp.Clipchamp' = 'Clipchamp'; 'Microsoft.BingNews' = 'Новини'; 'Microsoft.BingWeather' = 'Погода'; 'Microsoft.BingSearch' = 'Пошук Bing'
-    'Microsoft.MicrosoftSolitaireCollection' = 'Solitaire Collection'; 'Microsoft.WindowsFeedbackHub' = 'Центр відгуків'; 'Microsoft.GetHelp' = 'Технічна підтримка'
+    'Microsoft.MicrosoftSolitaireCollection' = 'Solitaire Collection'; 'Microsoft.WindowsFeedbackHub' = 'Центр відгуків'; 'Microsoft.GetHelp' = 'Технічна підтримка (потрібна засобам усунення неполадок)'
     'Microsoft.Getstarted' = 'Поради'; 'Microsoft.Windows.DevHome' = 'Dev Home'; 'Microsoft.549981C3F5F10' = 'Cortana'; 'Microsoft.Copilot' = 'Copilot'
     'Microsoft.MicrosoftOfficeHub' = 'Microsoft 365 (Office)'; 'Microsoft.Todos' = 'Microsoft To Do'; 'Microsoft.PowerAutomateDesktop' = 'Power Automate'
     'MicrosoftTeams' = 'Teams (старий)'; 'MSTeams' = 'Microsoft Teams'; 'Microsoft.OutlookForWindows' = 'Outlook (новий)'
@@ -22,20 +22,10 @@ function Get-BundledApps {
 # ---------------------------------------------------------------------
 $Blocks = @{
 
-    'RP' = {
-        Act $true {
-            Set-Reg 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore' 'SystemRestorePointCreationFrequency' 0 -NoUndo
-            Enable-ComputerRestore -Drive "$env:SystemDrive" -ErrorAction SilentlyContinue
-            Checkpoint-Computer -Description "Before ApexTune optimization" -RestorePointType MODIFY_SETTINGS -ErrorAction Stop -WarningAction SilentlyContinue -WarningVariable rpWarning
-            # Windows не вважає помилкою пропуск точки, а лише попереджає
-            if ($rpWarning) { throw "$rpWarning" }
-        }
-    }
-
     'CTX' = {
         $clsid = 'HKCU:\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}'
         Act (-not (Test-Path -LiteralPath $clsid)) {
-            Add-Undo 'regkey' $clsid
+            Add-Undo 'regkey' $clsid '' '' '<absent>' '<present>'
             New-Item -Path "$clsid\InprocServer32" -Force | Out-Null
             Set-ItemProperty -LiteralPath "$clsid\InprocServer32" -Name '(default)' -Value '' -ErrorAction SilentlyContinue
         }
@@ -53,18 +43,6 @@ $Blocks = @{
     'EDGE' = {
         Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' 'StartupBoostEnabled' 0
         Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' 'BackgroundModeEnabled' 0
-    }
-
-    'CLEAN' = {
-        Act $true {
-            $tmp = [string]$env:TEMP
-            $wt  = "$env:SystemRoot\Temp"
-            if ($Root.StartsWith($tmp, [StringComparison]::OrdinalIgnoreCase) -or $Root.StartsWith($wt, [StringComparison]::OrdinalIgnoreCase)) {
-                Log (Tr 'cleanSkip') 'DarkYellow'
-            } else {
-                Clear-Folders 'CLEAN'
-            }
-        }
     }
 
     'DRV' = {
@@ -105,6 +83,39 @@ $Blocks = @{
 
     'INDEX' = { Disable-Svc 'WSearch' }
 
+    'PR_CEIP' = {
+        foreach ($t in 'Microsoft Compatibility Appraiser', 'Microsoft Compatibility Appraiser Exp', 'ProgramDataUpdater') { Disable-Task '\Microsoft\Windows\Application Experience\' $t }
+        foreach ($t in 'Consolidator', 'UsbCeip') { Disable-Task '\Microsoft\Windows\Customer Experience Improvement Program\' $t }
+    }
+
+    'PR_INK' = {
+        $ink = 'HKCU:\Software\Microsoft\InputPersonalization'
+        Set-Reg $ink 'RestrictImplicitInkCollection' 1
+        Set-Reg $ink 'RestrictImplicitTextCollection' 1
+        Set-Reg "$ink\TrainedDataStore" 'HarvestContacts' 0
+        Set-Reg 'HKCU:\Software\Microsoft\Personalization\Settings' 'AcceptedPrivacyPolicy' 0
+        Set-Reg 'HKCU:\Software\Microsoft\Input\TIPC' 'Enabled' 0
+        Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CPSS\Store\InkingAndTypingPersonalization' 'Value' 0
+    }
+
+    'PR_SPEECH' = { Set-Reg 'HKCU:\Software\Microsoft\Speech_OneCore\Settings\OnlineSpeechPrivacy' 'HasAccepted' 0 }
+
+    'PR_SYNC' = {
+        Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\SettingSync' 'DisableSettingSync' 2
+        Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\SettingSync' 'DisableSettingSyncUserOverride' 1
+    }
+
+    'TB_LEFT'   = { Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'TaskbarAl' 0 }
+    'TB_SEARCH' = { Set-Reg $Choices.TB_SEARCH.Path $Choices.TB_SEARCH.Name (Get-Pick 'TB_SEARCH') }
+    'TB_VIEW'   = { Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'ShowTaskViewButton' 0 }
+    'VS_GLASS'  = { Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' 'EnableTransparency' 0 }
+    'VS_DARK'   = {
+        $look = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+        Set-Reg $look 'AppsUseLightTheme' 0
+        Set-Reg $look 'SystemUsesLightTheme' 0
+        if (-not $script:Scan -and -not $script:Tracing) { Send-ThemeChange }
+    }
+
     'MAINT' = {
         Set-Reg 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\Maintenance' 'MaintenanceDisabled' 1
     }
@@ -112,7 +123,7 @@ $Blocks = @{
     'NOUPDATE' = {
         $wu = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate'
         Set-Reg $wu 'DeferFeatureUpdates' 1
-        Set-Reg $wu 'DeferFeatureUpdatesPeriodInDays' 365
+        Set-Reg $wu 'DeferFeatureUpdatesPeriodInDays' (Get-Pick 'NOUPDATE')
     }
 
     'PR_TELEMETRY' = {
@@ -190,12 +201,12 @@ $Blocks = @{
             if (-not $script:Scan) {
                 throw 'Не вдалося визначити фактичний стан Reserved Storage через Windows.'
             }
-            # Unknown state must not be marked as applied during the GUI scan.
-            $script:Pending++
+            Set-Unsure 'Windows не повідомила стан зарезервованого сховища.'
             return
         }
 
         Act ($state -eq 'Enabled') {
+            Add-Undo 'action' 'rstorage_on' '' '' 'Enabled' 'Disabled'
             try { Set-WindowsReservedStorageState -State Disabled -ErrorAction Stop -WarningAction SilentlyContinue | Out-Null }
             catch {
                 # 0x800f0975: сховище саме використовується, зазвичай оновленням Windows
@@ -203,17 +214,17 @@ $Blocks = @{
                 Log '  Reserved Storage зараз зайняте (найчастіше оновленням Windows). Завершіть оновлення, перезавантажте ПК і повторіть.' 'DarkYellow'
                 return
             }
-            Add-Undo 'action' 'rstorage_on'
         }
     }
 
     'ONEDRIVE' = {
         $setup = Get-OneDriveSetup
-        Act ([bool]($setup -and (Test-OneDriveInstalled))) {
+        Act (Test-OneDriveInstalled) {
+            if (-not $setup) { throw 'Не знайдено програму видалення OneDrive. Видаліть його в розділі «Програми» на вкладці «Встановлені».' }
             if ($env:OneDrive) {
                 $used = @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('MyDocuments')) |
                         Where-Object { $_ -and $_.StartsWith($env:OneDrive, [StringComparison]::OrdinalIgnoreCase) }
-                if ($used -and -not (Ask-YN (Tr 'odRedirect'))) { return }
+                if ($used -and -not (Ask-YN (Tr 'odRedirect'))) { Log '  OneDrive лишився: ви вирішили його не видаляти.' 'DarkYellow'; return }
             }
             Stop-Process -Name OneDrive -Force -ErrorAction SilentlyContinue
             $args_ = @('/uninstall')
@@ -223,6 +234,24 @@ $Blocks = @{
             if (Test-OneDriveInstalled) { Log (Tr 'odFail') 'DarkYellow' }
         }
     }
+
+    'EDGEOFF' = { Act (Test-EdgeInstalled) { Remove-Edge ([bool]$script:EdgeData) } }
+
+    'AI_CORE' = { Act (Test-CoreAI) { Remove-CoreAI } }
+
+    'AI_PAGE' = {
+        $rule = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer'
+        Set-Reg $rule 'SettingsPageVisibility' (Get-AIPageRule ([string](Get-RegValue $rule 'SettingsPageVisibility'))) -Kind String
+    }
+
+    'DF_SAMPLES' = { Act (-not (Test-DefenderOff 'mp_samples')) { Set-DefenderOff 'mp_samples' } }
+    'DF_CLOUD'   = { Act (-not (Test-DefenderOff 'mp_cloud')) { Set-DefenderOff 'mp_cloud' } }
+
+    'SND_DUCK'   = { Set-Reg 'HKCU:\Software\Microsoft\Multimedia\Audio' 'UserDuckingPreference' 3 }
+    'UI_FINISH'  = { Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\UserProfileEngagement' 'ScoobeSystemSettingEnabled' 0 }
+    'AP_ARCHIVE' = { Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Appx' 'AllowAutomaticAppArchiving' 0 }
+    'EX_GALLERY' = { Set-Reg 'HKCU:\Software\Classes\CLSID\{e88865ea-0e1c-4e20-9aa6-edcd0212c87c}' 'System.IsPinnedToNameSpaceTree' 0 }
+    'DV_BSOD'    = { Set-Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\CrashControl' 'DisplayParameters' 1 }
 
     'FASTBOOT' = {
         Set-Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power' 'HiberbootEnabled' 0
@@ -254,6 +283,7 @@ $Blocks = @{
                 try { Remove-AppxProvisionedPackage -Online -AllUsers -PackageName $p.PackageName -ErrorAction Stop | Out-Null }
                 catch { Log (Tr 'warnStep' "$($p.DisplayName): $($_.Exception.Message)") 'DarkYellow' }
             }
+            $bad = @()
             foreach ($a in $found) {
                 Log "  Видаляю: $($a.Name)..."
                 try {
@@ -262,16 +292,20 @@ $Blocks = @{
                     $data = Join-Path $env:LOCALAPPDATA "Packages\$($a.PackageFamilyName)"
                     if ($a.PackageFamilyName -and (Test-Path -LiteralPath $data)) { Remove-Item -LiteralPath $data -Recurse -Force -ErrorAction SilentlyContinue }
                     Log "  - $($a.Name)"
-                } catch { Log (Tr 'warnStep' "$($a.Name): $($_.Exception.Message)") 'DarkYellow' }
+                } catch { $bad += $a.Name; Log (Tr 'warnStep' "$($a.Name): $($_.Exception.Message)") 'DarkYellow' }
             }
+            # перечитуємо список: видалення без помилки ще не означає, що програми немає
+            $left = @(Get-AppxPackage -ErrorAction SilentlyContinue | Where-Object { $found.Name -contains $_.Name -and $_.Name -notin $bad } | ForEach-Object { $_.Name } | Select-Object -Unique)
+            if ($left.Count) { Log "Windows не видалила: $($left -join ', ')." 'DarkYellow' }
         }
     }
 
     'HIBER' = {
         $hib = Get-RegValue 'HKLM:\SYSTEM\CurrentControlSet\Control\Power' 'HibernateEnabled'
         Act ($hib -ne 0) {
-            powercfg /hibernate off
-            if ($hib -eq 1) { Add-Undo 'action' 'hibernate_on' }
+            if ($hib -eq 1) { Add-Undo 'action' 'hibernate_on' '' '' '1' '0' }
+            powercfg.exe /hibernate off
+            if ($LASTEXITCODE -ne 0) { throw "Windows не вимкнула гібернацію (powercfg, код $LASTEXITCODE)." }
         }
     }
     # Одноразові інструменти обслуговування. Вони не змінюють постійні
@@ -361,40 +395,17 @@ $Blocks = @{
         }
     }
     'POWERPLAN' = {
-        $activeText = powercfg.exe /getactivescheme 2>$null | Out-String
-        $activeGuid = if ($activeText -match '([0-9a-fA-F-]{36})') { $Matches[1] } else { $null }
-        $guids = @([regex]::Matches((powercfg.exe /list 2>$null | Out-String), '[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}') | ForEach-Object { $_.Value })
-        $planNames = @{}
-        foreach ($g in $guids) { $planNames[$g] = [string](Get-RegValue "HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes\$g" 'FriendlyName') }
-        $targetGuid = Find-PerformancePlan $guids $planNames
-        if (-not $targetGuid) { if ($script:Scan) { $script:Pending++; return }; Log 'План високої продуктивності не знайдено; нічого не змінено.' 'DarkYellow' }
-        elseif ($activeGuid -and $activeGuid -ieq $targetGuid) { if (-not $script:Scan) { Log 'Вже активний план високої продуктивності.' 'DarkGray' } }
+        $plan = Get-PowerPlans; $activeGuid = $plan.Active; $targetGuid = $plan.Target
+        if (-not $plan.Known -or -not $activeGuid) { Set-Unsure 'Windows не повідомила, який план живлення діє.' }
+        elseif (-not $targetGuid) { Set-NoUse 'На цьому ПК немає плану високої продуктивності.' }
+        elseif ($activeGuid -ieq $targetGuid) { if (-not $script:Scan) { Log 'Вже активний план високої продуктивності.' 'DarkGray' } }
         else {
-            Act ([bool]$activeGuid) {
+            Act $true {
+                Add-Undo 'action' 'powerplan' '' '' $activeGuid $targetGuid
                 powercfg.exe /setactive $targetGuid
                 if ($LASTEXITCODE -ne 0) { throw "Не вдалося активувати план живлення (код $LASTEXITCODE)." }
-                Add-Undo 'action' 'powerplan' '' '' $activeGuid
-                Log 'Активовано план високої продуктивності. Повернення попереднього плану доступне через «Відкат змін».' 'Green'
+                Log 'Активовано план високої продуктивності. Повернення попереднього плану доступне в «Історії змін».' 'Green'
             }
         }
     }
-
-    'CLEANPLUS' = {
-        Act $true {
-            Clear-Folders 'CLEANPLUS'
-            if (Get-Command Delete-DeliveryOptimizationCache -ErrorAction SilentlyContinue) {
-                try {
-                    Log 'Очищення кешу Delivery Optimization...' 'Cyan'
-                    Delete-DeliveryOptimizationCache -Force -ErrorAction Stop | Out-Null
-                    Log 'Кеш Delivery Optimization очищено.' 'Green'
-                } catch {
-                    Log ("Не вдалося очистити кеш Delivery Optimization: {0}" -f $_.Exception.Message) 'DarkYellow'
-                }
-            }
-            Log 'Кеш шейдерів буде створено повторно під час наступного запуску ігор; перший запуск може бути довшим.' 'Gray'
-            Log 'Файли, які використовуються системою або програмами, пропущено.' 'Green'
-        }
-    }
-
 }
-

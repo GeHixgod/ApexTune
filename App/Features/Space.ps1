@@ -57,7 +57,7 @@ namespace ApexTune {
 }
 '@
 
-function New-SpaceText([string]$Text, [string]$Color = '#9BA3AE', [double]$Size = 13) {
+function New-SpaceText([string]$Text, [string]$Color = $Theme.Muted, [double]$Size = 13) {
     $t = New-Object Windows.Controls.TextBlock
     $t.Text = $Text; $t.Foreground = $Color; $t.FontSize = $Size; $t.TextWrapping = 'Wrap'
     return $t
@@ -65,7 +65,7 @@ function New-SpaceText([string]$Text, [string]$Color = '#9BA3AE', [double]$Size 
 
 function Show-SpacePage($Panel, [string[]]$Drives) {
     $Panel.Children.Clear()
-    $head = New-SpaceText 'Що займає місце' '#ECEEF1' 16; $head.FontWeight = 'SemiBold'; $head.Margin = '0,0,0,2'
+    $head = New-SpaceText 'Що займає місце' $Theme.Text 16; $head.FontWeight = 'SemiBold'; $head.Margin = '0,0,0,2'
     $about = New-SpaceText 'Лише перегляд: ApexTune тут нічого не видаляє. Виберіть диск, а потім відкривайте папки.'
     $about.Margin = '0,0,0,10'
     $bar = New-Object Windows.Controls.WrapPanel
@@ -112,7 +112,7 @@ function New-SpaceRow([string]$Name, [string]$Note, [long]$Size, [long]$Total, $
         $show.Add_Click({ Start-Process explorer.exe "/select,`"$($this.Tag)`"" })
         [Windows.Controls.DockPanel]::SetDock($show, 'Right'); [void]$row.Children.Add($show)
     }
-    $value = New-SpaceText (Format-Size $Size) '#ECEEF1' 13.5
+    $value = New-SpaceText (Format-Size $Size) $Theme.Text 14
     $value.Width = 84; $value.TextAlignment = 'Right'; $value.VerticalAlignment = 'Center'
     [Windows.Controls.DockPanel]::SetDock($value, 'Right'); [void]$row.Children.Add($value)
     if ($Folder) {
@@ -123,14 +123,14 @@ function New-SpaceRow([string]$Name, [string]$Note, [long]$Size, [long]$Total, $
         [Windows.Controls.DockPanel]::SetDock($open, 'Right'); [void]$row.Children.Insert(0, $open)
     }
     $info = New-Object Windows.Controls.StackPanel
-    $title = New-SpaceText $Name '#ECEEF1' 13.5; $title.TextWrapping = 'NoWrap'; $title.TextTrimming = 'CharacterEllipsis'
+    $title = New-SpaceText $Name $Theme.Text 14; $title.TextWrapping = 'NoWrap'; $title.TextTrimming = 'CharacterEllipsis'
     [void]$info.Children.Add($title)
-    if ($Note) { $n = New-SpaceText $Note '#9BA3AE' 12; $n.TextWrapping = 'NoWrap'; $n.TextTrimming = 'CharacterEllipsis'; $n.ToolTip = $Note; [void]$info.Children.Add($n) }
+    if ($Note) { $n = New-SpaceText $Note $Theme.Muted 12; $n.TextWrapping = 'NoWrap'; $n.TextTrimming = 'CharacterEllipsis'; $n.ToolTip = $Note; [void]$info.Children.Add($n) }
     $line = New-Object Windows.Controls.ProgressBar
     $line.Height = 4; $line.Margin = '0,5,0,0'; $line.Maximum = [Math]::Max(1, $Total); $line.Value = $Size
     [void]$info.Children.Add($line); [void]$row.Children.Add($info)
     $card = New-Object Windows.Controls.Border
-    $card.Background = '#17191C'; $card.BorderBrush = '#24272C'; $card.BorderThickness = '1'; $card.CornerRadius = '10'; $card.Padding = '14,9'; $card.Margin = '0,0,0,4'
+    $card.Background = $Theme.Card; $card.BorderBrush = $Theme.Line; $card.BorderThickness = '1'; $card.CornerRadius = '12'; $card.Padding = '14,9'; $card.Margin = '0,0,0,4'
     $card.Child = $row
     return $card
 }
@@ -144,13 +144,13 @@ function Show-SpaceFolder($Folder) {
     foreach ($f in $chain) {
         $b = New-Object Windows.Controls.Button
         $b.Content = $f.Name.TrimEnd('\'); $b.Tag = $f; $b.Padding = '10,5'; $b.Margin = '0,0,4,8'
-        if ($f -eq $Folder -and $view.Mode -eq 'folders') { $b.Background = '#2F343B' } else { $b.Background = 'Transparent' }
+        if ($f -eq $Folder -and $view.Mode -eq 'folders') { $b.Background = $Theme.RaisedOn } else { $b.Background = 'Transparent' }
         $b.Add_Click({ $script:SpaceView.Mode = 'folders'; Show-SpaceFolder $this.Tag })
         [void]$path.Children.Add($b)
     }
     $big = New-Object Windows.Controls.Button
     $big.Content = 'Найбільші файли'; $big.Padding = '10,5'; $big.Margin = '12,0,0,8'
-    $big.Background = if ($view.Mode -eq 'files') { '#2F343B' } else { 'Transparent' }
+    $big.Background = if ($view.Mode -eq 'files') { $Theme.RaisedOn } else { 'Transparent' }
     $big.Add_Click({ $script:SpaceView.Mode = 'files'; Show-SpaceFolder $script:SpaceView.Scan.Root })
     [void]$path.Children.Add($big)
     [void]$body.Children.Add($path)

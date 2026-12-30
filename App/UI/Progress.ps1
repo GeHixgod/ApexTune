@@ -43,12 +43,27 @@ function Invoke-Job([string]$File) {
         'cleanup'   { Remove-AllLeftovers @($job.Batch) }
         'driversave' { Save-Drivers $job.Folder }
         'driverload' { Restore-Drivers $job.Folder }
-        'restore'   { Invoke-Restore $job.Backup }
+        'edgeback'  { Install-Edge }
+        'fixupdate' { Repair-WindowsUpdate }
+        'clean'     { Invoke-Clean ([string[]]$job.Clean) }
+        'winsxs'    { Invoke-ComponentCleanup }
+        'undo'      { Invoke-Undo @($job.Undo) }
         'revert'    { Invoke-Revert ([string[]]$job.Revert) }
         'apply' {
             $script:GuiSel = @($job.Sel | Where-Object { $_ })
             $script:AppsPick = @($job.Apps | Where-Object { $_ })
-            $script:IsRetry = [bool]$job.Retry
+            $script:EdgeData = [bool]$job.EdgeData
+            $script:Picks = Read-Picks $job.Picks
+            # чого немає в таблиці, те перевіримо самі. Відкочене в цьому ж завданні вже має інший стан
+            $script:Known = @{}
+            if ($job.Known) { foreach ($k in $job.Known.Keys) { if ($k -notin $script:GuiSel -and $k -notin $job.Revert) { $script:Known[$k] = [string]$job.Known[$k] } } }
+            if ($job.Point -and -not (Invoke-RestorePoint (@($script:GuiSel).Count + @($job.Revert | Where-Object { $_ }).Count))) {
+                foreach ($i in $Items) {
+                    if ($i.K -in $script:GuiSel) { Add-Result $i.K $i.Q 'cancel' }
+                    elseif ($i.K -in $job.Revert) { Add-Result $i.K $i.Q 'backcancel' }
+                }
+                break
+            }
             if ($job.Revert) { Invoke-Revert ([string[]]$job.Revert) }
             if ($script:GuiSel) { Invoke-Optimize }
         }

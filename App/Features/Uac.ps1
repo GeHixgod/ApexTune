@@ -22,10 +22,12 @@ function Set-UacLevel([int]$Index) {
     $dir = Join-Path $BackupRoot "Backup_$(Get-Date -Format 'yyyyMMdd_HHmmss')_uac"
     New-Item -ItemType Directory -Path $dir -Force | Out-Null
     $script:UndoPath = Join-Path $dir 'undo.csv'
-    $script:CurrentItem = 'UAC'
+    $script:CurrentItem = 'UAC'; $script:Results = @()
+    Save-UndoRun $dir $false
     try {
         Set-Reg $UacKey 'ConsentPromptBehaviorAdmin' $UacLevels[$Index].Admin
         Set-Reg $UacKey 'PromptOnSecureDesktop' $UacLevels[$Index].Desk
+        Save-UndoRun $dir $true
     } finally { $script:CurrentItem = '' }
 }
 

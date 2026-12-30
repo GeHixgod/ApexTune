@@ -1,8 +1,8 @@
 ﻿#Requires -Version 5.1
 # =====================================================================
-#  ApexTune 2026.12.7 - збалансована оптимізація Windows 11
+#  ApexTune 2026.12.15 - збалансована оптимізація Windows 11
 #  Одноразові інструменти обслуговування запускаються лише вручну та можуть не мати відкату.
-#  Графічне вікно: позначте потрібні твіки та натисніть «Застосувати» або «Відкат змін»
+#  Графічне вікно: позначте потрібні твіки та натисніть «Застосувати» або «Історію змін»
 #
 #  Запуск у PowerShell від імені Адміністратора:
 #     Set-ExecutionPolicy -Scope Process Bypass; .\ApexTune.ps1
@@ -12,7 +12,9 @@ param([string]$JobFile, [switch]$AutoResume, [switch]$Elevated)
 # прихований процес не показує вікон: помилку читає головне вікно
 trap { if ($JobFile) { [Console]::Error.WriteLine("$_ $($_.InvocationInfo.PositionMessage)"); exit 1 }; Add-Type -AssemblyName PresentationFramework; [void][Windows.MessageBox]::Show("$_`n$($_.InvocationInfo.PositionMessage)", 'ApexTune'); break }
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-. (Join-Path $PSScriptRoot 'App\Core\Strings.ps1')
+. (Join-Path $PSScriptRoot 'App\Core\Lang.ps1')
+Set-AppLanguage $PSScriptRoot (Get-AppLanguage $PSScriptRoot)
+. (Import-AppFile (Join-Path $PSScriptRoot 'App\Core\Strings.ps1'))
 
 # ---------------------------------------------------------------------
 #  Перевірка прав Адміністратора
@@ -42,12 +44,12 @@ if (-not $JobFile) {
     if (-not $createdNew) {
         # консоль прихована, тому Read-Host тут завис би невидимим
         Add-Type -AssemblyName PresentationFramework
-        [void][Windows.MessageBox]::Show('ApexTune уже запущений. Якщо вікна не видно, завершіть процес PowerShell у диспетчері завдань або перезавантажте ПК.', 'ApexTune')
+        [void][Windows.MessageBox]::Show((Tr 'alreadyOn'), 'ApexTune')
         Exit
     }
 }
 
-$AppVersion = '2026.12.7'
+$AppVersion = '2026.12.15'
 $script:AutoResumeSetup = [bool]$AutoResume
 if ($AutoResume) {
     try { Unregister-ScheduledTask -TaskName 'ApexTune-ContinueSetup' -Confirm:$false -ErrorAction SilentlyContinue } catch {}
@@ -64,38 +66,54 @@ $null = New-Item -ItemType Directory -Path $BackupRoot, $LogDir, $ReportDir -For
 $SearchDirs = @($BackupRoot, $Root, $DataDir) + $OldDirs | Select-Object -Unique
 
 $script:Scan = $false; $script:Pending = 0; $script:Skipped = 0
-$script:RunDone = $false; $script:RecallOn = $false
+$script:RunDone = $false
 
-. (Join-Path $Root 'App\Core\Common.ps1')
-. (Join-Path $Root 'App\Tweaks\Blocks.ps1')
-. (Join-Path $Root 'App\Tweaks\Items.ps1')
-. (Join-Path $Root 'App\Tweaks\Split.ps1')
-. (Join-Path $Root 'App\Features\Optimize.ps1')
-. (Join-Path $Root 'App\Features\Undo.ps1')
-. (Join-Path $Root 'App\Features\Setup.ps1')
-. (Join-Path $Root 'App\Features\Uac.ps1')
-. (Join-Path $Root 'App\Features\Programs.ps1')
-. (Join-Path $Root 'App\Features\AppStatus.ps1')
-. (Join-Path $Root 'App\Features\Startup.ps1')
-. (Join-Path $Root 'App\Features\Uninstall.ps1')
-. (Join-Path $Root 'App\Features\Watch.ps1')
-. (Join-Path $Root 'App\Features\Update.ps1')
-. (Join-Path $Root 'App\Features\Drivers.ps1')
-. (Join-Path $Root 'App\Features\Space.ps1')
-. (Join-Path $Root 'App\Features\Report.ps1')
-. (Join-Path $Root 'App\Features\Plan.ps1')
-. (Join-Path $Root 'App\UI\Theme.ps1')
-. (Join-Path $Root 'App\UI\Dialog.ps1')
-. (Join-Path $Root 'App\UI\ApplyDialogs.ps1')
-. (Join-Path $Root 'App\UI\UndoDialog.ps1')
-. (Join-Path $Root 'App\UI\Gui.ps1')
-. (Join-Path $Root 'App\UI\Progress.ps1')
+$appFiles = @(
+    'App\Core\Strings.ps1'
+    'App\Core\Common.ps1'
+    'App\Tweaks\Blocks.ps1'
+    'App\Tweaks\Items.ps1'
+    'App\Tweaks\Split.ps1'
+    'App\Tweaks\Cards.ps1'
+    'App\Features\Optimize.ps1'
+    'App\Features\Undo.ps1'
+    'App\Features\Details.ps1'
+    'App\Features\RegPreview.ps1'
+    'App\Features\Setup.ps1'
+    'App\Features\Edge.ps1'
+    'App\Features\WindowsAI.ps1'
+    'App\Features\Defender.ps1'
+    'App\Features\Uac.ps1'
+    'App\Features\Programs.ps1'
+    'App\Features\AppStatus.ps1'
+    'App\Features\Startup.ps1'
+    'App\Features\Uninstall.ps1'
+    'App\Features\Watch.ps1'
+    'App\Features\Repair.ps1'
+    'App\Features\Update.ps1'
+    'App\Features\Drivers.ps1'
+    'App\Features\Space.ps1'
+    'App\Features\Cleanup.ps1'
+    'App\Features\Report.ps1'
+    'App\UI\Theme.ps1'
+    'App\UI\Dialog.ps1'
+    'App\UI\ApplyDialogs.ps1'
+    'App\UI\UndoDialog.ps1'
+    'App\UI\HelpPage.ps1'
+    'App\UI\Gui.ps1'
+    'App\UI\Progress.ps1'
+)
+# прихований процес вікон не показує: їхній код йому не потрібен, а читається він найдовше
+if ($JobFile) { $appFiles = @($appFiles | Where-Object { $_ -notmatch '\\(Gui|HelpPage|ApplyDialogs|UndoDialog)\.ps1$' }) }
 
-if ($JobFile) { Invoke-Job $JobFile; return }
-
-# ---------------------------------------------------------------------
-#  Головний цикл
-# ---------------------------------------------------------------------
-# Усі інтерактивні операції запускаються з постійного головного вікна.
-$script:GuiSel = $null
-[void](Show-Gui)
+# Усі операції запускаються з головного вікна. Після зміни мови код завантажується ще раз і вікно відкривається знову.
+$script:Carry = $null
+do {
+    $script:NextLanguage = ''
+    foreach ($appFile in $appFiles) { . (Import-AppFile (Join-Path $Root $appFile)) }
+    if ($JobFile) { Invoke-Job $JobFile; return }
+    if (-not $script:Carry) { Save-AppLanguage $Root $script:Language }
+    $script:GuiSel = $null
+    [void](Show-Gui)
+    if ($script:NextLanguage) { Save-AppLanguage $Root $script:NextLanguage; Set-AppLanguage $Root $script:NextLanguage; $script:AutoResumeSetup = $false }
+} while ($script:NextLanguage)

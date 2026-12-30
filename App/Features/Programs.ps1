@@ -1,12 +1,13 @@
 ﻿# Розділ «Програми»: каталог, встановлення та оновлення
 $script:AppList = @(Import-Csv -LiteralPath (Join-Path $Root 'App\Catalog\apps.csv') -Encoding UTF8)
+foreach ($app in $script:AppList) { $app.Group = Get-Phrase $app.Group; $app.Description = Get-Phrase $app.Description }
 
 # Значок 28x28; поки картинки немає, видно першу літеру
 function New-IconTile([string]$Name, $Source) {
     $grid = New-Object Windows.Controls.Grid
     $grid.Width = 28; $grid.Height = 28; $grid.Margin = '0,0,10,0'
     $letter = New-Object Windows.Controls.TextBlock
-    $letter.Text = $Name.Substring(0, 1).ToUpper(); $letter.FontWeight = 'Bold'; $letter.FontSize = 18
+    $letter.Text = $Name.Substring(0, 1).ToUpper(); $letter.FontWeight = 'Bold'; $letter.FontSize = 16
     $letter.HorizontalAlignment = 'Center'; $letter.VerticalAlignment = 'Center'
     [void]$grid.Children.Add($letter)
     if ($Source) {
@@ -227,15 +228,15 @@ function Initialize-AppPages($Window, $AppsPanel) {
     $script:Links = @(Get-ChildItem -Path "$env:ProgramData\Microsoft\Windows\Start Menu", "$env:APPDATA\Microsoft\Windows\Start Menu" -Filter *.lnk -File -Recurse -ErrorAction SilentlyContinue)
     $note = New-Object Windows.Controls.TextBlock
     $note.Text = if (Get-Command winget.exe -ErrorAction SilentlyContinue) { 'Встановлення через winget. Позначаючи програми, ви приймаєте їхні ліцензії та умови джерела winget.' } else { 'winget не знайдено: перед встановленням програм він завантажиться з Microsoft (потрібен інтернет).' }
-    $note.TextWrapping = 'Wrap'; $note.FontSize = 13; $note.Foreground = '#9BA3AE'; $note.Margin = '0,0,0,6'
+    $note.TextWrapping = 'Wrap'; $note.FontSize = 13; $note.Foreground = $Theme.Muted; $note.Margin = '0,0,0,6'
     [void]$AppsPanel.Children.Add($note)
     $script:AppStatusText = New-Object Windows.Controls.TextBlock
-    $script:AppStatusText.Foreground = '#8BE8BD'; $script:AppStatusText.FontSize = 13; $script:AppStatusText.TextWrapping = 'Wrap'; $script:AppStatusText.Margin = '0,0,0,4'
+    $script:AppStatusText.Foreground = $Theme.AccentText; $script:AppStatusText.FontSize = 13; $script:AppStatusText.TextWrapping = 'Wrap'; $script:AppStatusText.Margin = '0,0,0,4'
     [void]$AppsPanel.Children.Add($script:AppStatusText)
     $script:AppCards = @{}
     foreach ($group in $script:AppList | Group-Object Group) {
         $h = New-Object Windows.Controls.TextBlock
-        $h.Text = $group.Name; $h.FontWeight = 'SemiBold'; $h.FontSize = 14; $h.Foreground = '#C9CED6'; $h.Margin = '4,14,0,8'
+        $h.Text = $group.Name; $h.FontWeight = 'SemiBold'; $h.FontSize = 14; $h.Foreground = $Theme.Soft; $h.Margin = '4,14,0,8'
         [void]$AppsPanel.Children.Add($h)
         $wrap = New-Object Windows.Controls.WrapPanel
         $cards = @()
@@ -246,29 +247,29 @@ function Initialize-AppPages($Window, $AppsPanel) {
             $icon.VerticalAlignment = 'Top'
             [void]$row.Children.Add($icon)
             $name = New-Object Windows.Controls.TextBlock
-            $name.Text = $app.Name; $name.FontSize = 14.5
+            $name.Text = $app.Name; $name.FontSize = 14
             $open = $app.Repo -ne ''
             $info = New-Object Windows.Controls.StackPanel
             $name.TextWrapping = 'Wrap'
             [void]$info.Children.Add($name)
             # заповнюється після фонової перевірки (AppStatus.ps1)
             $pill = New-Object Windows.Controls.TextBlock
-            $pill.FontSize = 11.5; $pill.FontWeight = 'SemiBold'; $pill.Foreground = '#8BE8BD'; $pill.Margin = '0,2,0,0'; $pill.TextWrapping = 'Wrap'; $pill.Visibility = 'Collapsed'
+            $pill.FontSize = 12; $pill.FontWeight = 'SemiBold'; $pill.Foreground = $Theme.AccentText; $pill.Margin = '0,2,0,0'; $pill.TextWrapping = 'Wrap'; $pill.Visibility = 'Collapsed'
             [void]$info.Children.Add($pill)
             $about = New-Object Windows.Controls.TextBlock
-            $about.Text = $app.Description; $about.TextWrapping = 'Wrap'; $about.FontSize = 12; $about.Foreground = '#9BA3AE'; $about.Margin = '0,3,0,6'
+            $about.Text = $app.Description; $about.TextWrapping = 'Wrap'; $about.FontSize = 12; $about.Foreground = $Theme.Muted; $about.Margin = '0,3,0,6'
             [void]$info.Children.Add($about)
             [void]$row.Children.Add($info)
             $link = New-Object Windows.Controls.Button
             $link.Content = if ($open) { 'GitHub ↗' } else { 'Сайт ↗' }
             $link.Tag = if ($open) { $app.Repo } else { $app.Url }
             $link.ToolTip = $link.Tag
-            $link.FontSize = 12; $link.Padding = '8,4'; $link.Margin = '-8,0,0,0'; $link.Background = 'Transparent'; $link.Foreground = '#8BE8BD'; $link.VerticalAlignment = 'Center'
+            $link.FontSize = 12; $link.Padding = '8,4'; $link.Margin = '-8,0,0,0'; $link.Background = 'Transparent'; $link.Foreground = $Theme.AccentText; $link.VerticalAlignment = 'Center'
             # explorer.exe відкриває браузер без прав адміністратора
             $link.Add_Click({ Start-Process explorer.exe $this.Tag })
             $update = New-Object Windows.Controls.Button
             $update.Tag = $app; $update.Visibility = 'Collapsed'
-            $update.FontSize = 12; $update.Padding = '10,4'; $update.Margin = '0,0,16,0'; $update.Background = '#4CC28A'; $update.Foreground = '#06251A'
+            $update.FontSize = 12; $update.Padding = '10,4'; $update.Margin = '0,0,16,0'; $update.Background = $Theme.Accent; $update.Foreground = $Theme.OnAccent
             $update.Add_Click({
                 if (-not $script:StartGuiJob) { return }
                 if ((Show-Msg "Оновити $($this.Tag.Name)? Якщо програма відкрита, збережіть роботу й закрийте її." 'ApexTune' 'YesNo' 'Question') -ne 'Yes') { return }
