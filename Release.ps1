@@ -1,8 +1,13 @@
-﻿# Збирання релізу ApexTune.
+﻿# Builds an ApexTune release.
+#   .\Release.ps1            build dist\ApexTune.zip and write its SHA-256 and tag to get.ps1
+#   .\Release.ps1 -Publish   the same on GitHub: check the code, update main and create the release
+# The second form is started by .github\workflows\release.yml, you do not need to run it by hand.
+#
+# Збирання релізу ApexTune.
 #   .\Release.ps1            зібрати dist\ApexTune.zip і записати його SHA-256 та тег у get.ps1
 #   .\Release.ps1 -Publish   те саме на GitHub: перевірити код, оновити main і створити реліз
 # Другий варіант запускає .github\workflows\release.yml, вручну він не потрібен.
-param([string]$OutDir, [switch]$Publish, [string]$Smoke, [string]$Shots, [string]$SelfTest, [string]$Zip)
+param([string]$OutDir, [switch]$Publish, [string]$Smoke, [string]$Shots, [string]$SelfTest, [string]$Timing, [string]$Zip)
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $MyInvocation.MyCommand.Path
 if (-not $OutDir) { $OutDir = Join-Path $repo 'dist' }
@@ -10,7 +15,7 @@ $parts = 'ApexTune.ps1', 'Start.bat', 'App'
 
 function Get-Tag([string]$Dir) {
     $code = [IO.File]::ReadAllText((Join-Path $Dir 'ApexTune.ps1'))
-    if ($code -notmatch "AppVersion = '([\d.]+)'") { throw 'Не знайдено $AppVersion в ApexTune.ps1.' }
+    if ($code -notmatch "AppVersion = '([\d.]+)'") { throw '$AppVersion was not found in ApexTune.ps1. / Не знайдено $AppVersion в ApexTune.ps1.' }
     return "v$($Matches[1])"
 }
 
@@ -29,11 +34,13 @@ function Set-GetScript([string]$Tag, [string]$Hash) {
     $get = [IO.File]::ReadAllText($path)
     $get = $get -replace "(?m)^(\`$Tag\s*=\s*)'[^']*'", "`$1'$Tag'"
     $get = $get -replace "(?m)^(\`$ExpectedSha256\s*=\s*)'[^']*'", "`$1'$Hash'"
-    if ($get -notlike "*'$Tag'*" -or $get -notlike "*'$Hash'*") { throw 'Не вдалося записати тег і суму в get.ps1.' }
+    if ($get -notlike "*'$Tag'*" -or $get -notlike "*'$Hash'*") { throw 'Could not write the tag and the hash to get.ps1. / Не вдалося записати тег і суму в get.ps1.' }
+    # no BOM: get.ps1 runs through irm | iex
     # без BOM: get.ps1 виконується через irm | iex
     [IO.File]::WriteAllText($path, $get, (New-Object Text.UTF8Encoding($false)))
 }
 
+# Syntax errors and files that Windows PowerShell 5.1 would read with a wrong encoding
 # Помилки синтаксису та файли, які Windows PowerShell 5.1 прочитає з неправильним кодуванням
 function Test-Code([string]$Dir) {
     $bad = @()
@@ -44,12 +51,13 @@ function Test-Code([string]$Dir) {
         foreach ($e in $errors) { $bad += "$($f.Name):$($e.Extent.StartLineNumber) $($e.Message)" }
         $bytes = [IO.File]::ReadAllBytes($f.FullName)
         $bom = $bytes.Length -gt 2 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF
-        if ($f.Name -eq 'get.ps1') { if ($bom) { $bad += 'get.ps1: зайвий BOM, команда irm | iex не спрацює' } }
-        elseif (-not $bom -and @($bytes | Where-Object { $_ -gt 127 } | Select-Object -First 1).Count) { $bad += "$($f.Name): немає BOM, українські літери зіпсуються" }
+        if ($f.Name -eq 'get.ps1') { if ($bom) { $bad += 'get.ps1: extra BOM, the irm | iex command will not work / get.ps1: зайвий BOM, команда irm | iex не спрацює' } }
+        elseif (-not $bom -and @($bytes | Where-Object { $_ -gt 127 } | Select-Object -First 1).Count) { $bad += "$($f.Name): no BOM, Ukrainian letters will break / $($f.Name): немає BOM, українські літери зіпсуються" }
     }
-    if ($bad.Count) { throw "Код не пройшов перевірку:`n$($bad -join "`n")" }
+    if ($bad.Count) { throw "The code did not pass the check / Код не пройшов перевірку:`n$($bad -join "`n")" }
 }
 
+# A file downloaded on its own sometimes gets an extra invisible character at the start
 # Файл, завантажений окремо, інколи отримує зайвий невидимий символ на початку
 function Repair-GetScript {
     $path = Join-Path $repo 'get.ps1'
@@ -64,42 +72,85 @@ function Get-Sha256([string]$Path) {
 }
 
 function Invoke-Tool([string]$Exe, [string[]]$Arguments) {
+    # git writes ordinary messages to stderr too: only the exit code counts as an error
     # git пише в stderr і звичайні повідомлення: помилкою вважаємо лише код завершення
     $ErrorActionPreference = 'Continue'
     & $Exe @Arguments
-    if ($LASTEXITCODE -ne 0) { throw "$Exe $($Arguments[0]) завершився з кодом $LASTEXITCODE." }
+    if ($LASTEXITCODE -ne 0) { throw "$Exe $($Arguments[0]) exited with code $LASTEXITCODE. / $Exe $($Arguments[0]) завершився з кодом $LASTEXITCODE." }
 }
 
-# --- пробний запуск: відкрити справжнє вікно, пройти розділами, зберегти знімки ---
+# --- trial run: open the real window in English, go through the sections, switch to Ukrainian, repeat, save pictures ---
+# --- пробний запуск: відкрити справжнє вікно англійською, пройти розділами, перемкнути на українську, повторити, зберегти знімки ---
 if ($Smoke) {
-    Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
-    $null = New-Item -ItemType Directory -Path $Shots -Force
-    $global:SmokeStep = 0; $global:SmokeShots = $Shots
+    # the window libraries are NOT loaded here: ApexTune must do it itself, as on a user's PC.
+    # The timer starts when the program creates its window.
+    # бібліотеки вікна тут НЕ завантажуємо: ApexTune має зробити це сам, як на ПК користувача.
+    # Таймер починає працювати, коли програма створює вікно.
+    $null = New-Item -ItemType Directory -Path $Shots, (Join-Path $Smoke 'Data') -Force
+    [IO.File]::WriteAllText((Join-Path $Smoke 'Data\Language.txt'), 'en')
+    $global:SmokeStep = 0; $global:SmokeShots = $Shots; $global:SmokeLang = 'en'; $global:SmokeWindow = $null
+    $null = Set-PSBreakpoint -Variable ApexTuneMainWindow -Mode Write -Action {
+    if ($global:SmokeTimer) { return }
     $global:SmokeTimer = New-Object Windows.Threading.DispatcherTimer
     $global:SmokeTimer.Interval = [TimeSpan]::FromSeconds(2)
     $global:SmokeTimer.Add_Tick({
         $w = $global:ApexTuneMainWindow
-        if (-not $w -or -not $w.IsLoaded -or -not $w.FindName('Hub').IsEnabled) { return }
-        $pages = @($w.FindName('Nav').Children | Where-Object { $_ -is [Windows.Controls.RadioButton] })
+        if (-not $w -or -not $w.IsLoaded -or -not $w.FindName('Hub').IsEnabled -or $w -eq $global:SmokeWindow) { return }
+        $pages = @(@($w.FindName('Nav').Children) + @($w.FindName('GearHost').Content) | Where-Object { $_ -is [Windows.Controls.RadioButton] })
         if ($global:SmokeStep -gt 0) {
             $image = New-Object Windows.Media.Imaging.RenderTargetBitmap ([int]$w.ActualWidth), ([int]$w.ActualHeight), 96, 96, ([Windows.Media.PixelFormats]::Pbgra32)
             $image.Render($w)
             $png = New-Object Windows.Media.Imaging.PngBitmapEncoder
             $png.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($image))
-            $file = [IO.File]::Create((Join-Path $global:SmokeShots "$($global:SmokeStep).png"))
+            $file = [IO.File]::Create((Join-Path $global:SmokeShots "$($global:SmokeLang)_$($global:SmokeStep).png"))
             try { $png.Save($file) } finally { $file.Close() }
         }
-        if ($global:SmokeStep -ge $pages.Count) { $global:SmokeTimer.Stop(); $w.Close(); return }
+        if ($global:SmokeStep -ge $pages.Count) {
+            if ($global:SmokeLang -eq 'uk') { $global:SmokeTimer.Stop(); $w.Close(); return }
+            $global:SmokeLang = 'uk'; $global:SmokeStep = 0; $global:SmokeWindow = $w
+            $button = $w.FindName('LangList').Children | Where-Object { $_.Tag -eq 'uk' }
+            $button.RaiseEvent((New-Object Windows.RoutedEventArgs ([Windows.Controls.Primitives.ButtonBase]::ClickEvent)))
+            return
+        }
         $pages[$global:SmokeStep].IsChecked = $true
         $global:SmokeStep++
     })
     $global:SmokeTimer.Start()
+    }
     $ErrorActionPreference = 'Continue'
     . (Join-Path $Smoke 'ApexTune.ps1')
     exit 0
 }
 
+# --- start time: open the window, wait until it can be used, close it ---
+# --- час запуску: відкрити вікно, дочекатися, коли ним можна користуватися, і закрити ---
+if ($Timing) {
+    # as in -Smoke, the program loads the window libraries itself / як і в -Smoke, бібліотеки вікна завантажує сама програма
+    $null = New-Item -ItemType Directory -Path (Join-Path $Timing 'Data') -Force
+    [IO.File]::WriteAllText((Join-Path $Timing 'Data\Language.txt'), 'en')
+    $global:TimeFile = Join-Path $Timing 'time.txt'; $global:TimeShown = 0; $global:TimeWatch = [Diagnostics.Stopwatch]::StartNew()
+    Remove-Item -LiteralPath $global:TimeFile -Force -ErrorAction SilentlyContinue
+    $null = Set-PSBreakpoint -Variable ApexTuneMainWindow -Mode Write -Action {
+    if ($global:TimeTimer) { return }
+    $global:TimeTimer = New-Object Windows.Threading.DispatcherTimer
+    $global:TimeTimer.Interval = [TimeSpan]::FromMilliseconds(50)
+    $global:TimeTimer.Add_Tick({
+        $w = $global:ApexTuneMainWindow
+        if (-not $w -or -not $w.IsLoaded) { return }
+        if (-not $global:TimeShown) { $global:TimeShown = $global:TimeWatch.ElapsedMilliseconds }
+        if (-not $w.FindName('Hub').IsEnabled) { return }
+        [IO.File]::WriteAllText($global:TimeFile, "$($global:TimeShown) $($global:TimeWatch.ElapsedMilliseconds)")
+        $global:TimeTimer.Stop(); $w.Close()
+    })
+    $global:TimeTimer.Start()
+    }
+    $ErrorActionPreference = 'Continue'
+    . (Join-Path $Timing 'ApexTune.ps1')
+    exit 0
+}
+
 Repair-GetScript
+# --- tests on real Windows: the same tasks that the program window starts ---
 # --- перевірка на справжній Windows: ті самі завдання, які запускає вікно програми ---
 if ($SelfTest) {
     $ErrorActionPreference = 'Continue'
@@ -109,13 +160,17 @@ if ($SelfTest) {
     $DataDir = Join-Path $env:ProgramData 'ApexTune'; $OldDirs = @()
     $BackupRoot = Join-Path $Root 'Data\Backups'; $LogDir = Join-Path $Root 'Data\Logs'; $ReportDir = Join-Path $Root 'Data\Reports'
     $null = New-Item -ItemType Directory -Path $BackupRoot, $LogDir, $ReportDir -Force
-    $SearchDirs = @($BackupRoot); $script:Scan = $false; $script:Pending = 0; $script:Skipped = 0; $script:RunDone = $false; $script:RecallOn = $false; $script:AutoResumeSetup = $false
-    foreach ($m in [regex]::Matches($main, "(?m)^\. \(Join-Path \`$(?:Root|PSScriptRoot) '([^']+)'\)")) { . (Join-Path $Root $m.Groups[1].Value) }
+    $SearchDirs = @($BackupRoot); $script:Scan = $false; $script:Pending = 0; $script:Skipped = 0; $script:RunDone = $false; $script:AutoResumeSetup = $false
+    # the tests run in English: this checks the translated code too / перевіряємо англійською: так працює і перекладений код
+    . (Join-Path $Root 'App\Core\Lang.ps1')
+    Save-AppLanguage $Root 'en'; Set-AppLanguage $Root 'en'
+    foreach ($m in [regex]::Matches($main, "'(App\\[^']+\.ps1)'")) { if ($m.Groups[1].Value -ne 'App\Core\Lang.ps1') { . (Import-AppFile (Join-Path $Root $m.Groups[1].Value)) } }
     $lab = Join-Path ([IO.Path]::GetTempPath()) ('ApexTune_lab_' + [guid]::NewGuid().ToString('N'))
     $null = New-Item -ItemType Directory -Path $lab -Force
 
     function Assert([bool]$Ok, [string]$Text) { if (-not $Ok) { throw $Text } }
 
+    # a task in a separate hidden process, as in the program; questions are answered with Yes
     # завдання в окремому прихованому процесі, як у програмі; на запитання відповідаємо «Так»
     function Invoke-TestJob([hashtable]$Job, [int]$Seconds = 240) {
         $file = Join-Path $lab ([guid]::NewGuid().ToString('N') + '.xml'); $out = "$file.log"
@@ -133,86 +188,437 @@ if ($SelfTest) {
                 $id = $q.Groups[1].Value
                 if (-not $asked[$id]) { $asked[$id] = $true; [IO.File]::WriteAllText("$file.$id.response", 'Yes') }
             }
-            if (-not $over -and (Get-Date) -gt $end) { $p.Kill(); throw "Завдання «$($Job.Action)» не завершилося за $Seconds с.`n$text" }
+            if (-not $over -and (Get-Date) -gt $end) { $p.Kill(); throw "Task '$($Job.Action)' did not finish in $Seconds s / Завдання не завершилося.`n$text" }
             if (-not $over) { Start-Sleep -Milliseconds 300 }
         } until ($over)
         $errors = @([regex]::Matches($text, '(?m)^##L\|error\|(.*)$') | ForEach-Object { $_.Groups[1].Value.Trim() })
-        if ($p.ExitCode -ne 0) { throw "Завдання «$($Job.Action)» завершилося з кодом $($p.ExitCode). $(Get-Content -LiteralPath "$file.err" -Raw -ErrorAction SilentlyContinue)" }
-        if ($errors.Count) { throw "Завдання «$($Job.Action)»: $($errors -join '; ')" }
+        if ($p.ExitCode -ne 0) { throw "Task '$($Job.Action)' exited with code $($p.ExitCode) / Завдання завершилося з помилкою. $(Get-Content -LiteralPath "$file.err" -Raw -ErrorAction SilentlyContinue)" }
+        if ($errors.Count) { throw "Task '$($Job.Action)' / Завдання: $($errors -join '; ')" }
         return $text
     }
 
-    $tests = [ordered]@{
-        'Твіки: застосувати, відкотити вибрані, відкотити все' = {
-            $keys = @('EX_EXT', 'EX_HIDDEN', 'EX_THISPC', 'XT_STICKY', 'XT_HOVER', 'PR_ADID', 'MOUSEACCEL' | Where-Object { $Blocks.Contains($_) -and -not (Test-Applied $_) })
-            # Retry: без точки відновлення, бо у Windows Server їх немає
-            Assert ($keys.Count -ge 3) "Замало пунктів для перевірки: $($keys -join ', ')"
-            $null = Invoke-TestJob @{ Action = 'apply'; Sel = $keys; Revert = @(); Apps = @(); Retry = $true }
-            $bad = @($keys | Where-Object { -not (Test-Applied $_) }); Assert (-not $bad.Count) "Не застосувалося: $($bad -join ', ')"
-            $can = @(Get-RevertableKeys); $bad = @($keys | Where-Object { $_ -notin $can }); Assert (-not $bad.Count) "Немає запису для відкату: $($bad -join ', ')"
-            $null = Invoke-TestJob @{ Action = 'revert'; Revert = $keys }
-            $bad = @($keys | Where-Object { Test-Applied $_ }); Assert (-not $bad.Count) "Не відкотилося: $($bad -join ', ')"
-            Start-Sleep -Seconds 2
-            $null = Invoke-TestJob @{ Action = 'apply'; Sel = $keys; Revert = @(); Apps = @(); Retry = $true }
-            $last = Get-ChildItem -LiteralPath $BackupRoot -Directory -Filter 'Backup_*' | Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'undo.csv') } | Sort-Object Name -Descending | Select-Object -First 1
-            Assert ([bool]$last) 'Копію для відкату не створено.'
-            $null = Invoke-TestJob @{ Action = 'restore'; Backup = $last.FullName }
-            $bad = @($keys | Where-Object { Test-Applied $_ }); Assert (-not $bad.Count) "Повний відкат не повернув: $($bad -join ', ')"
-            "пунктів: $($keys.Count)"
+    # a task that is stopped halfway: 'kill' is a power cut, 'cancel' is the Cancel button. Returns $false if it was too fast to stop
+    # завдання, яке зупиняють на півдорозі: kill це вимкнення живлення, cancel це кнопка «Скасувати». $false: воно встигло завершитися
+    function Stop-TestJob([hashtable]$Job, [string]$How) {
+        $file = Join-Path $lab ([guid]::NewGuid().ToString('N') + '.xml'); $out = "$file.log"
+        $Job.GuiPid = $PID; $Job | Export-Clixml -LiteralPath $file
+        $p = Start-Process powershell.exe -PassThru -WindowStyle Hidden -RedirectStandardOutput $out -RedirectStandardError "$file.err" -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $Root 'ApexTune.ps1')`" -JobFile `"$file`""
+        $null = $p.Handle; $end = (Get-Date).AddSeconds(120); $text = ''
+        while (-not $p.HasExited -and $text -notmatch '##P\|([2-9]|\d\d)\|\d+\|DONE' -and (Get-Date) -lt $end) {
+            Start-Sleep -Milliseconds 20
+            if (Test-Path -LiteralPath $out) {
+                $fs = [IO.File]::Open($out, 'Open', 'Read', 'ReadWrite')
+                try { $text = (New-Object IO.StreamReader($fs, [Text.Encoding]::UTF8)).ReadToEnd() } finally { $fs.Close() }
+            }
         }
-        'Видалення програми та її залишків' = {
+        if ($p.HasExited) { return $false }
+        if ($How -eq 'kill') { $p.Kill(); $null = $p.WaitForExit(20000); return $true }
+        [IO.File]::WriteAllText("$file.cancel", '')
+        if (-not $p.WaitForExit(60000)) { $p.Kill(); throw 'The cancelled task did not stop. / Скасоване завдання не зупинилося.' }
+        return $true
+    }
+    # every registry value that the safe tweaks touch, as it is now
+    # усі значення реєстру, яких торкаються безпечні твіки, такими, як вони є зараз
+    $touches = @{}
+    $safe = @(foreach ($k in $Items.K) {
+        if ($k -in $TraceNone -or $k -in 'HD_RDP', 'HD_ASSIST', 'NOUPDATE' -or -not $Blocks.Contains($k)) { continue }
+        $rows = @(Get-TweakDetails $k @())
+        if ($rows.Count -and -not @($rows | Where-Object { $_.Data.Type -notin 'reg', 'regkey' }).Count) { $touches[$k] = @($rows | ForEach-Object { $_.Data }); $k }
+    })
+    function Get-Snapshot { @{ Values = @(foreach ($k in $safe) { foreach ($d in $touches[$k]) { "$($d.Target)\$($d.Name) = $(Get-UndoNow $d)" } }) } }
+    function Compare-Snapshot($Before, [string]$What) {
+        $now = (Get-Snapshot).Values
+        $bad = @(for ($i = 0; $i -lt $now.Count; $i++) { if ($now[$i] -cne $Before.Values[$i]) { "$($Before.Values[$i]) → $($now[$i])" } })
+        Assert (-not $bad.Count) "$What Differs from the start / Відрізняється від початку: $(@($bad | Select-Object -First 8) -join '; ')"
+    }
+    function Undo-LastRun {
+        $run = @(Get-UndoRuns | Where-Object { $_.Left -gt 0 })[0]
+        $null = Invoke-TestJob @{ Action = 'undo'; Undo = @($run.Rows | ForEach-Object { $_.Key } | Select-Object -Unique | ForEach-Object { @{ Folder = $run.Folder; Key = $_; Force = $false } }) }
+    }
+
+    $tests = [ordered]@{
+        'English translation / Переклад англійською' = {
+            Assert ($script:Language -eq 'en') 'The dictionary was not loaded / Словник не завантажено.'
+            $left = @($Items | Where-Object { "$($_.Q) $($_.Desc) $($_.Rec)" -match '[\u0400-\u04FF]' } | ForEach-Object { $_.K })
+            Assert (-not $left.Count) "Not translated / Без перекладу: $($left -join ', ')"
+            "items / пунктів: $($Items.Count)"
+        }
+        'Tweaks: apply, undo selected, undo all / Твіки: застосувати, відкотити вибрані, відкотити все' = {
+            $keys = @('EX_EXT', 'EX_HIDDEN', 'EX_THISPC', 'XT_STICKY', 'XT_HOVER', 'PR_ADID', 'MOUSEACCEL', 'VS_GLASS', 'PR_SPEECH' | Where-Object { $Blocks.Contains($_) -and -not (Test-Applied $_) })
+            # Retry: no restore point, because Windows Server has none
+            # Retry: без точки відновлення, бо у Windows Server їх немає
+            Assert ($keys.Count -ge 3) "Too few items to test / Замало пунктів для перевірки: $($keys -join ', ')"
+            $null = Invoke-TestJob @{ Action = 'apply'; Sel = $keys; Revert = @(); Apps = @(); Retry = $true }
+            $bad = @($keys | Where-Object { -not (Test-Applied $_) }); Assert (-not $bad.Count) "Not applied / Не застосувалося: $($bad -join ', ')"
+            $can = @(Get-RevertableKeys); $bad = @($keys | Where-Object { $_ -notin $can }); Assert (-not $bad.Count) "No undo entry / Немає запису для відкату: $($bad -join ', ')"
+            $null = Invoke-TestJob @{ Action = 'revert'; Revert = $keys }
+            $bad = @($keys | Where-Object { Test-Applied $_ }); Assert (-not $bad.Count) "Not undone / Не відкотилося: $($bad -join ', ')"
+            Start-Sleep -Seconds 2
+            # the window passes the state of all items: selected ones are read again, the others are taken as they are / вікно передає стан усіх пунктів: вибрані перечитуються, решту беремо як є
+            $other = @($Items | Where-Object { $_.K -notin $keys })[0].K; $told = @{ $other = 'on' }; foreach ($k in $keys) { $told[$k] = 'on' }
+            $null = Invoke-TestJob @{ Action = 'apply'; Sel = $keys; Revert = @(); Apps = @(); Retry = $true; Known = $told }
+            $bad = @($keys | Where-Object { -not (Test-Applied $_) }); Assert (-not $bad.Count) "The state from the window was trusted for selected items / Вибрані пункти не перечитано: $($bad -join ', ')"
+            $saved = Get-ChildItem -LiteralPath $BackupRoot -Filter 'Settings_auto_*.json' | Sort-Object LastWriteTime | Select-Object -Last 1
+            Assert ($other -in @((Get-Content -LiteralPath $saved.FullName -Raw -Encoding UTF8 | ConvertFrom-Json).Applied)) 'The other items were read again. / Решту пунктів перечитано.'
+            # a value changed by hand after ApexTune must survive the undo / значення, змінене вручну після ApexTune, має пережити відкат
+            $all = @(Get-UndoRuns); $last = $all[0]
+            Assert ([bool]$last -and $last.Finished -and $last.Left -gt 0) 'The run is not in the history. / Запуску немає в історії.'
+            $hash = { @(Get-ChildItem -LiteralPath $BackupRoot -Recurse -File | Get-FileHash | ForEach-Object { $_.Hash }) -join '' }
+            $before = & $hash; $plan = @(Get-UndoPlan @($last) $all)
+            Assert ($plan.Count -eq $keys.Count -and -not @($plan | Where-Object { $_.State -ne 'back' }).Count) "Wrong preview / Неправильний перегляд: $(@($plan | ForEach-Object { "$($_.Key)=$($_.State)" }) -join ', ')"
+            Assert ($before -eq (& $hash) -and -not @($keys | Where-Object { -not (Test-Applied $_) }).Count) 'The preview changed something. / Перегляд щось змінив.'
+            $row = $last.Rows[0]; $mine = [int]7; Set-ItemProperty -LiteralPath $row.Data.Target -Name $row.Data.Name -Value $(if ($row.Data.Kind -eq 'String') { '7' } else { $mine }) -Type $row.Data.Kind
+            $null = Invoke-TestJob @{ Action = 'undo'; Undo = @($keys | ForEach-Object { @{ Folder = $last.Folder; Key = $_; Force = $false } }) }
+            Assert ((Read-RegText $row.Data.Target $row.Data.Name).Text -eq '7') 'The undo overwrote a value changed by hand. / Відкат перезаписав значення, змінене вручну.'
+            $null = Invoke-TestJob @{ Action = 'undo'; Undo = @(@{ Folder = $last.Folder; Key = $row.Key; Force = $true }) }
+            $bad = @($last.Rows | Where-Object { (Get-UndoNow $_.Data) -ne $_.Data.Old } | ForEach-Object { "$($_.Key) $($_.Data.Name)" }); Assert (-not $bad.Count) "The run was not undone / Запуск не скасовано: $($bad -join ', ')"
+            $last = @(Get-UndoRuns)[0]; Assert ($last.Left -eq 0) 'The run is not marked as undone. / Запуск не позначено скасованим.'
+            "items / пунктів: $($keys.Count)"
+        }
+        'All safe tweaks: apply twice, then full return / Усі безпечні твіки: двічі застосувати й повністю повернути' = {
+            Assert ($safe.Count -ge 40) "Too few items / Замало пунктів: $($safe.Count)"
+            $before = Get-Snapshot; $todo = @($safe | Where-Object { -not (Test-Applied $_) })
+            Start-Sleep -Seconds 1
+            $null = Invoke-TestJob @{ Action = 'apply'; Sel = $todo; Revert = @(); Apps = @(); Retry = $true }
+            $bad = @($todo | Where-Object { -not (Test-Applied $_) }); Assert (-not $bad.Count) "Not applied / Не застосувалося: $($bad -join ', ')"
+            $first = @(Get-UndoRuns)[0]; Start-Sleep -Seconds 2
+            # the second time there is nothing to change, so the history must not get new values
+            # удруге змінювати нічого, тому в історії не має з'явитися нових значень
+            $null = Invoke-TestJob @{ Action = 'apply'; Sel = $todo; Revert = @(); Apps = @(); Retry = $true }
+            $extra = @(Get-UndoRuns | Where-Object { $_.Time -gt $first.Time } | ForEach-Object { $_.Rows } | Where-Object { $_ })
+            Assert (-not $extra.Count) "Repeated apply changed something / Повторне застосування щось змінило: $(@($extra | ForEach-Object { "$($_.Key) $($_.Data.Name)" }) -join ', ')"
+            $null = Invoke-TestJob @{ Action = 'undo'; Undo = @($todo | ForEach-Object { @{ Folder = $first.Folder; Key = $_; Force = $false } }) }
+            Compare-Snapshot $before 'After undo / Після відкату.'
+            "items / пунктів: $($todo.Count), values / значень: $($before.Values.Count)"
+        }
+        'Power cut halfway / Вимкнення живлення на півдорозі' = {
+            $before = Get-Snapshot; $todo = @($safe | Where-Object { -not (Test-Applied $_) }); Start-Sleep -Seconds 1
+            if (-not (Stop-TestJob @{ Action = 'apply'; Sel = $todo; Revert = @(); Apps = @(); Retry = $true } 'kill')) { Undo-LastRun; Compare-Snapshot $before ''; return 'the task finished before it could be stopped / завдання встигло завершитися' }
+            $run = Get-BrokenRun @(Get-UndoRuns)
+            Assert ([bool]$run -and $run.Rows.Count -gt 0) 'The interrupted run was not noticed. / Перерваний запуск не помічено.'
+            Undo-LastRun
+            Compare-Snapshot $before 'After a power cut and undo / Після вимкнення й відкату.'
+            Assert (-not (Get-BrokenRun @(Get-UndoRuns))) 'The interrupted run is still reported after undo. / Після відкату про перерваний запуск і далі нагадують.'
+            "values undone / повернуто значень: $($run.Rows.Count)"
+        }
+        'Cancel halfway / Скасування на півдорозі' = {
+            $before = Get-Snapshot; $todo = @($safe | Where-Object { -not (Test-Applied $_) }); Start-Sleep -Seconds 1
+            $stopped = Stop-TestJob @{ Action = 'apply'; Sel = $todo; Revert = @(); Apps = @(); Retry = $true } 'cancel'
+            Assert (-not (Get-BrokenRun @(Get-UndoRuns))) 'A cancelled run is shown as interrupted. / Скасований запуск показано як перерваний.'
+            Undo-LastRun; Compare-Snapshot $before 'After cancel and undo / Після скасування й відкату.'
+            if ($stopped) { 'fine / гаразд' } else { 'the task finished before it could be stopped / завдання встигло завершитися' }
+        }
+        'Tweak details and problem finder / Подробиці твіків і пошук причини' = {
+            # the power plan is absent on some servers / схеми живлення на деяких серверах немає
+            $none = @($Items.K | Where-Object { $_ -notin $TraceNone -and $_ -ne 'POWERPLAN' -and -not @(Get-TweakDetails $_ @()).Count })
+            Assert (-not $none.Count) "No details / Немає подробиць: $($none -join ', ')"
+            Assert (-not $script:Tracing) 'Details left the trace mode on. / Подробиці не вимкнули режим перегляду.'
+            $bad = @($ProblemList | ForEach-Object { $_.Keys } | Where-Object { $_ -notin $Items.K }); Assert (-not $bad.Count) "Unknown items / Невідомі пункти: $($bad -join ', ')"
+            $health = Get-UpdateHealth; Assert ($health.Notes.Count -ge 2) 'Windows Update state is empty. / Стан Windows Update порожній.'
+            "problems / проблем: $($ProblemList.Count)"
+        }
+        'Tweaks with several options / Твіки з кількома варіантами' = {
+            $key = 'EX_THISPC'; $what = $Choices[$key]; $read = { (Read-RegText $what.Path $what.Name).Text }; $was = & $read
+            $bad = @($Choices.Keys | Where-Object { $_ -notin $Items.K -or -not $ForWhom.ContainsKey($_) }); Assert (-not $bad.Count) "Unknown items / Невідомі пункти: $($bad -join ', ')"
+            foreach ($v in 3, 2) {
+                Start-Sleep -Seconds 1
+                $null = Invoke-TestJob @{ Action = 'apply'; Sel = @($key); Revert = @(); Apps = @(); Picks = @{ $key = $v }; Retry = $true }
+                Assert ((& $read) -eq "$v") "Option $v was not set: $(& $read) / Варіант $v не встановлено."
+            }
+            # a value that is not in the list must be ignored / значення, якого немає у списку, треба відкинути
+            Assert (-not (Read-Picks ([pscustomobject]@{ EX_THISPC = 99; NOUPDATE = 'x' })).Count) 'A wrong option was accepted. / Прийнято неправильний варіант.'
+            Undo-LastRun; Assert ((& $read) -eq '3') "The first undo gave $(& $read) / Перший відкат дав інше значення."
+            Undo-LastRun; Assert ((& $read) -eq $was) "The second undo gave $(& $read) / Другий відкат дав інше значення."
+            $lost = @($Items.K | Where-Object { -not $ForWhom.ContainsKey($_) }); Assert (-not $lost.Count) "No 'who needs it' line / Немає рядка «Кому це потрібно»: $($lost -join ', ')"
+            "options / варіантів: $($Choices.Count)"
+        }
+        'Disk cleanup / Очищення диска' = {
+            # only folders of the test: the real Temp and the Recycle Bin are not touched
+            # лише папки тесту: справжніх Temp і Кошика не чіпаємо
+            $here = Join-Path $lab 'clean'; $old = (Get-Date).AddDays(-3)
+            foreach ($p in 'Temp\old\sub\a.txt', 'Temp\mixed\new.txt', 'Temp\ApexTune_job\a.txt', 'Local\D3DSCache\x.bin', 'Win\MEMORY.DMP', 'Win\notepad.exe') {
+                $f = Join-Path $here $p; $null = New-Item -ItemType Directory -Path (Split-Path $f) -Force; [IO.File]::WriteAllText($f, 'x' * 5000)
+            }
+            foreach ($e in Get-ChildItem -LiteralPath $here -Recurse -Force | Sort-Object { $_.FullName.Length } -Descending) { if ($e.Name -ne 'new.txt') { $e.CreationTime = $old; $e.LastWriteTime = $old } }
+            function Get-CleanDirs { @{ Temp = "$here\Temp"; Local = "$here\Local"; Low = ''; Data = ''; Win = "$here\Win" } }
+            $sum = @(& $CleanMeasure $CleanScan.ToString() $FolderSize.ToString() $BinSource (Get-CleanDirs) @('temp', 'shaders', 'dumps', 'bin'))
+            Assert ($sum.Count -eq 4 -and $sum[0].Size -eq 5000 -and $sum[1].Size -eq 5000 -and $sum[2].Size -eq 5000 -and $sum[3].Size -ge 0) "Wrong sizes / Неправильні розміри: $(@($sum | ForEach-Object { "$($_.Key)=$($_.Size)" }) -join ', ')"
+            foreach ($k in 'temp', 'shaders', 'dumps') { Remove-CleanFiles $k }
+            $left = @(Get-ChildItem -LiteralPath $here -Recurse -File -Force | ForEach-Object { $_.Name } | Sort-Object)
+            Assert (($left -join ',') -eq 'a.txt,new.txt,notepad.exe') "Wrong files are left / Лишилися не ті файли: $($left -join ', ')"
+            $empty = @{ Temp = ''; Local = ''; Low = ''; Data = ''; Win = '' }
+            $any = @($CleanList | ForEach-Object { & $CleanScan $empty $_.K }); Assert (-not $any.Count) "Empty folders gave files / Порожні шляхи дали файли: $($any -join ', ')"
+            "categories / категорій: $($CleanList.Count)"
+        }
+        'Edge removal on a copy / Видалення Edge на копії' = {
+            # only folders of the test: the real Edge is not touched / лише папки тесту: справжнього Edge не чіпаємо
+            $here = Join-Path $lab 'edge'; $edge = "$here\PF\Microsoft\Edge\Application"; $view = "$here\PF\Microsoft\EdgeWebView\Application\120.0.1.1\msedgewebview2.exe"; $data = "$here\User Data"
+            function Get-EdgeRoots { "$here\PF" }
+            function Get-EdgeDataDir { $data }
+            function Stop-Process { }
+            $refuse = $false
+            function Start-EdgeSetup([string]$File) { $script:LabSetup = $File; if (-not $refuse) { Remove-Item -LiteralPath $edge -Recurse -Force }; return -not $refuse }
+            $make = { foreach ($f in "$edge\msedge.exe", "$edge\99.0.1.1\Installer\setup.exe", "$edge\120.0.1.1\Installer\setup.exe", $view, "$data\Default\Bookmarks") { $null = New-Item -ItemType Directory -Path (Split-Path $f) -Force; [IO.File]::WriteAllText($f, 'x') } }
+            function Get-OldEdgeDir { "$here\SystemApps\Old" }
+            $keep = $script:Results; $script:Results = @(); $script:UndoPath = Join-Path $lab 'edge.csv'
+            $null = New-Item -ItemType Directory -Path "$here\SystemApps" -Force
+            try {
+                & $make; Remove-Edge $false
+                Assert ($script:LabSetup -like '*\120.0.1.1\*') "Wrong uninstaller / Не той деінсталятор: $($script:LabSetup)"
+                Assert (-not (Test-EdgeInstalled) -and (Test-Path -LiteralPath "$data\Default\Bookmarks")) 'Edge data was deleted without consent. / Дані Edge видалено без згоди.'
+                & $make; $refuse = $true; Remove-Edge $true
+                Assert ((Test-EdgeInstalled) -and (Test-Path -LiteralPath "$data\Default\Bookmarks")) 'Edge stayed, but its data was deleted. / Edge лишився, а його дані видалено.'
+                $refuse = $false
+                Remove-Edge $true
+                Assert (-not (Test-EdgeInstalled) -and -not (Test-Path -LiteralPath $data)) 'Edge data was not deleted. / Дані Edge не видалено.'
+                Assert (Test-Path -LiteralPath $view) 'WebView2 was touched. / Зачеплено WebView2.'
+                Assert (-not @(Get-ChildItem -LiteralPath "$here\SystemApps" -Force).Count) 'The temporary folder was left behind. / Лишилася тимчасова папка.'
+            } finally { $script:Results = $keep }
+            'fine / гаразд'
+        }
+        'AI page and Defender / Сторінка ШІ та Defender' = {
+            $bad = @(foreach ($c in @('', 'hide:aicomponents'), @('hide:about', 'hide:about;aicomponents'), @('hide:aicomponents;about', 'hide:aicomponents;about'), @('showonly:about;aicomponents', 'showonly:about'), @('showonly:about', 'showonly:about')) { $got = Get-AIPageRule $c[0]; if ($got -cne $c[1]) { "$($c[0]) → $got" } })
+            Assert (-not $bad.Count) "Wrong rule / Неправильне правило: $($bad -join ', ')"
+            # an imitation of Defender: the settings of the real one are not touched / імітація Defender: налаштувань справжнього не чіпаємо
+            $script:LabMp = @{ mp_samples = '1'; mp_cloud = '2' }; $script:LabGuard = $false
+            function Get-DefenderValue([string]$Id) { $script:LabMp[$Id] }
+            function Set-DefenderValue([string]$Id, [int]$Value) { if (-not $script:LabGuard) { $script:LabMp[$Id] = "$Value" } }
+            function Get-MpComputerStatus { [pscustomobject]@{ IsTamperProtected = $true } }
+            $dir = Join-Path $BackupRoot "Backup_$((Get-Date).AddSeconds(9).ToString('yyyyMMdd_HHmmss'))"; $null = New-Item -ItemType Directory -Path $dir -Force
+            $script:UndoPath = Join-Path $dir 'undo.csv'; $script:Results = @(); Save-UndoRun $dir $false
+            $script:CurrentItem = 'DF_SAMPLES'; Set-DefenderOff 'mp_samples'
+            $script:LabGuard = $true; $script:CurrentItem = 'DF_CLOUD'; Set-DefenderOff 'mp_cloud'; $script:CurrentItem = ''; $script:LabGuard = $false
+            Assert ($script:LabMp.mp_samples -eq '2' -and $script:LabMp.mp_cloud -eq '2') 'Wrong values. / Неправильні значення.'
+            $script:Results = @([pscustomobject]@{ Id = 'DF_SAMPLES'; State = 'ok' }); Save-UndoRun $dir $true
+            $run = @(Get-UndoRuns | Where-Object { $_.Folder -eq $dir -or $dir -like "*$($_.Folder)" })[0]
+            $rows = @($run.Rows | Where-Object { -not $_.Data.Undone } | ForEach-Object { $_.Key }) -join ','
+            Assert ($rows -eq 'DF_SAMPLES') "A refused change is offered for undo / Відхилену зміну пропонують повернути: $rows"
+            $script:Results = @(); Invoke-Undo @(@{ Folder = $run.Folder; Key = 'DF_SAMPLES'; Force = $false })
+            Assert ($script:LabMp.mp_samples -eq '1') 'The Defender setting was not restored. / Налаштування Defender не повернуто.'
+            'fine / гаразд'
+        }
+        'Preview of .reg files / Перегляд файлів .reg' = {
+            $k = 'HKCU:\Software\ApexTuneLab'; $full = 'HKEY_CURRENT_USER\Software\ApexTuneLab'
+            if (Test-Path -LiteralPath $k) { Remove-Item -LiteralPath $k -Recurse -Force }
+            $null = New-Item -Path "$k\Gone\Deep", "$k\Keep" -Force
+            Set-ItemProperty -LiteralPath $k -Name 'Num' -Value 1 -Type DWord; Set-ItemProperty -LiteralPath $k -Name 'Same' -Value 'a\b "c"' -Type String; Set-ItemProperty -LiteralPath $k -Name 'Drop' -Value 'x' -Type String
+            $file = Join-Path $lab 'sample.reg'
+            [IO.File]::WriteAllText($file, (@('Windows Registry Editor Version 5.00', '', "[$full]", '"Num"=dword:fffffffe', '"Same"="a\\b \"c\""', '"Drop"=-', '"New"="text"', '"Bin"=hex:01,02,\', '  0a,ff', '"Exp"=hex(2):25,00,54,00,45,00,4d,00,50,00,25,00,00,00', '"Many"=hex(7):61,00,00,00,62,00,00,00,00,00', '"Big"=hex(b):01,00,00,00,00,00,00,00', '@="default"', '', "[-$full\Gone]", '', "[$full\Empty]", '') -join "`r`n"), [Text.Encoding]::Unicode)
+            $look = @(Get-RegPreview @($file))[0]
+            $got = @($look.Rows | ForEach-Object { "$($_.What):$($_.Name)" }) -join ' '
+            $want = 'change:Num same:Same del:Drop add:New add:Bin add:Exp add:Many add:Big add: delkey: newkey:'
+            Assert ($got -eq $want -and -not $look.Bad -and -not $look.Unread) "Wrong preview / Неправильний перегляд: $got ($($look.Unread))"
+            Assert ((Read-RegText $k 'Num').Text -eq '1' -and (Test-Path -LiteralPath "$k\Gone")) 'The preview changed the registry. / Перегляд змінив реєстр.'
+            $p = Start-Process reg.exe -PassThru -WindowStyle Hidden -ArgumentList "import `"$file`""; $null = $p.Handle; $null = $p.WaitForExit(30000)
+            # after a real import everything must match the preview / після справжнього імпорту все має збігтися з переглядом
+            $bad = @($look.Rows | Where-Object { $_.What -in 'change', 'add', 'same', 'del' } | Where-Object { (Read-RegText $k $_.Name).Text -cne $_.New } | ForEach-Object { "$($_.Name): $($_.New) / $((Read-RegText $k $_.Name).Text)" })
+            Assert (-not $bad.Count -and -not (Test-Path -LiteralPath "$k\Gone") -and (Test-Path -LiteralPath "$k\Empty")) "The import differs from the preview / Імпорт відрізняється від перегляду: $($bad -join '; ')"
+            $again = @(@(Get-RegPreview @($file))[0].Rows | Where-Object { $_.What -ne 'same' }); Assert (-not $again.Count) 'After the import the preview still shows changes. / Після імпорту перегляд і далі показує зміни.'
+            [IO.File]::WriteAllText($file, 'hello'); Assert (@(Get-RegPreview @($file))[0].Bad) 'A text file was taken for .reg. / Текстовий файл прийнято за .reg.'
+            Remove-Item -LiteralPath $k -Recurse -Force
+            "rows / рядків: $($look.Rows.Count)"
+        }
+        'Update cache and returned apps / Кеш оновлень і повернуті програми' = {
+            $a = Join-Path $lab 'cache\DataStore'; $b = Join-Path $lab 'cache\Busy'
+            foreach ($d in $a, "$a.ApexTune.bak", $b, "$b.ApexTune.bak") { $null = New-Item -ItemType Directory -Path $d -Force; [IO.File]::WriteAllText((Join-Path $d 'f.txt'), (Split-Path $d -Leaf)) }
+            $hold = [IO.File]::Open("$b.ApexTune.bak\f.txt", 'Open', 'Read', 'None')
+            try { $stuck = @(Move-UpdateCache @($a, $b, (Join-Path $lab 'cache\Nothing')) $null 1) } finally { $hold.Close() }
+            Assert (-not (Test-Path -LiteralPath $a) -and [IO.File]::ReadAllText("$a.ApexTune.bak\f.txt") -eq 'DataStore') 'The cache was not moved aside. / Кеш не відсунуто.'
+            Assert ($stuck.Count -eq 1 -and $stuck[0] -eq $b -and (Test-Path -LiteralPath "$b\f.txt")) "A busy folder was handled wrongly / Зайняту папку оброблено неправильно: $($stuck -join ', ')"
+            $here = @($BundledApps.Keys | Select-Object -First 1)
+            function Get-BundledApps { $here }
+            $gone = @($BundledApps.Keys)[1]
+            Add-RemovedApps @($here[0], $gone); Assert ((@((Read-RemovedApps).Apps) -join ',') -eq $gone) 'The list of removed apps is wrong. / Список видалених програм неправильний.'
+            Assert (-not @((Get-ReturnedApps @()).Apps).Count) 'An app was reported as returned too early. / Програму зарано названо повернутою.'
+            $here = @($gone); $back = Get-ReturnedApps @()
+            Assert ((@($back.Apps) -join ',') -eq $gone -and -not $back.Updated) 'The returned app was not noticed. / Повернуту програму не помічено.'
+            Remove-Item -LiteralPath (Join-Path $Root 'Data\RemovedApps.json') -Force -ErrorAction SilentlyContinue
+            'fine / гаразд'
+        }
+        'New windows open / Нові вікна відкриваються' = {
+            Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
+            $file = Join-Path $lab 'view.reg'; [IO.File]::WriteAllText($file, "Windows Registry Editor Version 5.00`r`n`r`n[HKEY_CURRENT_USER\Software\ApexTuneLab]`r`n`"a`"=dword:1`r`n", [Text.Encoding]::Unicode)
+            $global:LabTitles = New-Object Collections.ArrayList
+            # closes every window that opens / закриває кожне вікно, що відкрилося
+            $timer = New-Object Windows.Threading.DispatcherTimer; $timer.Interval = [TimeSpan]::FromMilliseconds(300)
+            $timer.Add_Tick({ foreach ($s in @([Windows.Interop.HwndSource]::CurrentSources)) { $w = $s.RootVisual; if ($w -is [Windows.Window] -and $w.IsLoaded) { [void]$global:LabTitles.Add([string]$w.Title); $w.Close() } } })
+            $timer.Start()
+            try {
+                Show-TweakDetails @{ Title = 'Details'; About = 'x'; Applied = $false; Boot = $true; Undo = 'x'; Risks = @('x') } @(Get-TweakDetails 'VISUAL' @())
+                $reply = Show-RegPreview @($file); $point = Show-RestoreQuestion; $repair = Show-UpdateRepair (Get-UpdateHealth); $edge = Show-EdgeDialog
+            } finally { $timer.Stop() }
+            Assert ($global:LabTitles.Count -eq 5) "Windows opened / Відкрито вікон: $($global:LabTitles.Count)"
+            Assert ($reply -eq 'No' -and -not $point -and -not $repair -and $null -eq $edge) 'A closed window counts as consent. / Закрите вікно вважається згодою.'
+            'windows / вікон: 5'
+        }
+        'Quiet Visual C++ install / Тихе встановлення Visual C++' = {
+            # nothing is downloaded or started / нічого не завантажується й не запускається
+            $script:LabVc = @()
+            function Test-VCRuntimeInstalled { $false }
+            function Get-OfficialSetupFile([string]$Name) { $Name }
+            function Start-Installer([string]$Path, [string[]]$Keys) { $script:LabVc += "$Path $Keys".Trim() }
+            $null = Install-VisualCRuntimes @()
+            Assert ($script:LabVc.Count -ge 11) "Too few packages / Замало пакетів: $($script:LabVc.Count)"
+            $bad = @($script:LabVc | Where-Object { $_ -notmatch ' /(q|Q|quiet|passive)' }); Assert (-not $bad.Count) "These would open their own windows / Ці відкрили б свої вікна: $($bad -join ', ')"
+            "packages / пакетів: $($script:LabVc.Count)"
+        }
+        'Result check and unknown state / Перевірка результату й невідомий стан' = {
+            $keep = $script:Results; $script:Results = @(); $keepLog = $script:LogPath; $script:LogPath = ''; $script:Ctl = Join-Path $lab 'none.xml'; $script:T = @{}; $script:Num = 0; $script:Total = 1
+            $k = 'HKCU:\Software\ApexTuneLab'; $out = [Console]::Out; [Console]::SetOut((New-Object IO.StringWriter))
+            $was = @{}; foreach ($n in 'EX_EXT', 'HIBER', 'UI_ADS', 'FS') { $was[$n] = $Blocks[$n]; $script:T[$n] = 1 }
+            try {
+                # Windows answers nothing / Windows не відповідає
+                function Get-NetFirewallProfile { }
+                function Get-MMAgent { }
+                function Get-ComputerSystemCached { [pscustomobject]@{ TotalPhysicalMemory = 32GB } }
+                function Get-FeatureState { 'Unknown' }
+                $unknown = @('HD_FIREWALL', 'ES_MEMCOMP', 'HD_SMB1', 'PR_RECALL' | ForEach-Object { (Read-Tweak $_).State }) -join ','
+                function Get-ComputerSystemCached { [pscustomobject]@{ TotalPhysicalMemory = 8GB } }
+                $small = Read-Tweak 'ES_MEMCOMP'
+                # a silent failure, an honest change, a change after a restart, an error code
+                # мовчазна невдача, справжня зміна, зміна після перезавантаження, код помилки
+                $Blocks['EX_EXT'] = { Act $true { } }
+                $Blocks['UI_ADS'] = { Act (-not (Test-Path -LiteralPath $k)) { $null = New-Item -Path $k -Force } }
+                $Blocks['FS'] = { Act $false { } }
+                $Blocks['HIBER'] = { Act $true { cmd.exe /c exit 5; if ($LASTEXITCODE -ne 0) { throw "code $LASTEXITCODE" } } }
+                foreach ($n in 'EX_EXT', 'UI_ADS', 'FS', 'HIBER') { Do-Step $n }
+                $got = @($script:Results | ForEach-Object { "$($_.Id)=$($_.State)" }) -join ' '
+            } finally {
+                [Console]::SetOut($out); foreach ($n in $was.Keys) { $Blocks[$n] = $was[$n] }
+                Remove-Item -LiteralPath $k -Recurse -Force -ErrorAction SilentlyContinue
+                $script:Results = $keep; $script:LogPath = $keepLog; $script:Ctl = $null
+            }
+            Assert ($unknown -eq 'unknown,unknown,unknown,unknown') "No answer was taken for an answer / Мовчання прийнято за відповідь: $unknown"
+            Assert ($small.State -eq 'none' -and $small.Why) "Wrong state with 8 GB / Неправильний стан з 8 ГБ: $($small.State)"
+            Assert ($got -eq 'EX_EXT=warn UI_ADS=ok FS=boot HIBER=fail') "Wrong results / Неправильні результати: $got"
+            'fine / гаразд'
+        }
+        'Restore point and safety copies / Точка відновлення й запасні копії' = {
+            # an imitation: no real point is created / імітація: справжня точка не створюється
+            $keepKey = $RestoreKey; $RestoreKey = 'HKCU:\Software\ApexTuneLab\Restore'; $name = 'SystemRestorePointCreationFrequency'
+            $keep = $script:Results; $script:Results = @(); $script:LabPoints = 1; $script:LabMode = 'ok'; $script:LabSeen = @()
+            function Enable-ComputerRestore { }
+            function Get-ComputerRestorePoint { 1..$script:LabPoints | ForEach-Object { [pscustomobject]@{ SequenceNumber = $_ } } }
+            function Test-OldFrequency { $false }
+            function Checkpoint-Computer {
+                [CmdletBinding()]param($Description, $RestorePointType)
+                $script:LabSeen += Get-RegValue $RestoreKey $name
+                if ($script:LabMode -eq 'error') { throw 'refused' }
+                if ($script:LabMode -eq 'warn') { Write-Warning 'too often'; return }
+                if ($script:LabMode -eq 'ok') { $script:LabPoints++ }
+            }
+            function Try-Point([string]$Mode, $Before) {
+                $script:LabMode = $Mode; Start-Step
+                $null = New-Item -Path $RestoreKey -Force
+                if ($null -ne $Before) { Set-ItemProperty -LiteralPath $RestoreKey -Name $name -Value $Before -Type DWord }
+                $ok = try { $null = New-RestorePoint; 'made' } catch { 'failed' }
+                "$ok/$(Get-RegValue $RestoreKey $name)"
+            }
+            try {
+                $got = @((Try-Point 'ok' $null), (Try-Point 'ok' 1440), (Try-Point 'warn' 1440), (Try-Point 'error' $null), (Try-Point 'silent' 30)) -join ' '
+                Assert ($got -eq 'made/ made/1440 failed/1440 failed/ failed/30') "Wrong result or the limit was not restored / Неправильний результат або обмеження не повернуто: $got"
+                Assert (-not @($script:LabSeen | Where-Object { $_ -ne 0 }).Count) 'The limit was not lifted while the point was created. / Обмеження не знято на час створення точки.'
+                Assert ('RP' -notin $Items.K -and -not $Blocks.Contains('RP')) 'The restore point is still among the tweaks. / Точка відновлення досі серед твіків.'
+                $dir = Join-Path $lab 'copies'; $null = New-Item -ItemType Directory -Path $dir -Force
+                Save-SafetyCopies $dir @(@{ Key = 'HKCU\Control Panel\Mouse'; File = 'a.reg'; T = 'a' }, @{ Key = 'HKCU\Software\ApexTuneNoSuchKey'; File = 'b.reg'; T = 'b' })
+                Assert ((Test-Path -LiteralPath "$dir\a.reg") -and -not @($script:Results | Where-Object { $_.Id -eq 'COPY' }).Count) 'A good copy was reported as failed. / Справну копію названо невдалою.'
+                Save-SafetyCopies $dir @(@{ Key = 'HKCU\Control Panel\Mouse'; File = 'no\such\a.reg'; T = 'broken' })
+                Assert (@($script:Results | Where-Object { $_.Id -eq 'COPY' -and $_.State -eq 'warn' -and $_.Note -match 'broken' }).Count -eq 1) 'A missing copy was not reported. / Про відсутню копію не повідомлено.'
+            } finally { $RestoreKey = $keepKey; $script:Results = $keep; Remove-Item -LiteralPath 'HKCU:\Software\ApexTuneLab' -Recurse -Force -ErrorAction SilentlyContinue }
+            'fine / гаразд'
+        }
+        'Slow checks in the background / Повільні перевірки у фоні' = {
+            Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
+            $global:LabBack = @{}; $frame = New-Object Windows.Threading.DispatcherFrame; $global:LabFrame = $frame
+            $done = { if ($global:LabBack.Count -eq 4) { $global:LabFrame.Continue = $false } }
+            Start-Background { Get-UpdateHealth } @() { param($r, $why) $global:LabBack.update = @{ R = $r; Why = $why }; & $done } @('Get-UpdateHealth', 'Test-RestartPending', 'Get-RegValue', 'Format-Size', 'Get-ComputerSystemCached') @{ UpdateServices = $UpdateServices; UpdatePolicies = $UpdatePolicies; UpdatePolicyKey = $UpdatePolicyKey } 60
+            Start-Background { Get-StartupEntries } @() { param($r, $why) $global:LabBack.start = @{ R = $r; Why = $why }; & $done } @('Get-StartupEntries', 'Get-StartupTarget', 'New-StartupEntry', 'Get-StoreStartup') @{ PackageInfo = $PackageInfo } 60
+            Start-Background { throw 'lab' } @() { param($r, $why) $global:LabBack.bad = @{ R = $r; Why = $why }; & $done }
+            Start-Background { Start-Sleep -Seconds 30 } @() { param($r, $why) $global:LabBack.slow = @{ R = $r; Why = $why }; & $done } $null $null 1
+            $stop = New-Object Windows.Threading.DispatcherTimer; $stop.Interval = [TimeSpan]::FromSeconds(90); $stop.Add_Tick({ $global:LabFrame.Continue = $false }); $stop.Start()
+            [Windows.Threading.Dispatcher]::PushFrame($frame); $stop.Stop()
+            $b = $global:LabBack
+            Assert ($b.Count -eq 4) "Only these answered / Відповіли лише: $($b.Keys -join ', ')"
+            Assert ($b.update.R.Count -eq 1 -and $b.update.R[0].Notes.Count -ge 2) "Windows Update: $($b.update.Why)"
+            Assert (-not $b.start.Why -and $b.start.R.Count -eq @(Get-StartupEntries).Count) "Startup / Автозавантаження: $($b.start.Why) $($b.start.R.Count)"
+            Assert ($b.bad.Why -match 'lab' -and $b.slow.Why) 'A failure or silence was not reported. / Про невдачу або мовчання не повідомлено.'
+            'fine / гаразд'
+        }
+        'Undo of services and scheduled tasks / Відкат служб і завдань Планувальника' = {
+            $names = 'MapsBroker', 'Fax', 'RetailDemo', 'RemoteRegistry', 'WMPNetworkSvc', 'wisvc', 'WpcMonSvc', 'TrkWks', 'WalletService', 'SEMgrSvc', 'SmsRouter'
+            $look = { @($names | ForEach-Object { "$_=$(Get-UndoNow ([pscustomobject]@{ Type = 'service'; Target = $_; Name = '' }))" }) -join ', ' }
+            $before = & $look
+            if (-not (Test-Applied 'SERV')) {
+                $null = Invoke-TestJob @{ Action = 'apply'; Sel = @('SERV'); Revert = @(); Apps = @(); Retry = $true }
+                Assert ((& $look) -ne $before) 'The services were not turned off. / Служби не вимкнено.'
+                $null = Invoke-TestJob @{ Action = 'revert'; Revert = @('SERV') }
+                Assert ((& $look) -eq $before) "Services differ / Служби відрізняються: $before → $(& $look)"
+            }
+            $task = 'ApexTune Lab'
+            $null = Register-ScheduledTask -TaskName $task -TaskPath '\' -Action (New-ScheduledTaskAction -Execute 'cmd.exe' -Argument '/c exit') -Force
+            try {
+                $dir = Join-Path $BackupRoot "Backup_$((Get-Date).AddSeconds(5).ToString('yyyyMMdd_HHmmss'))"; $null = New-Item -ItemType Directory -Path $dir -Force
+                $script:UndoPath = Join-Path $dir 'undo.csv'; $script:CurrentItem = 'PR_CEIP'; $script:Results = @(); Save-UndoRun $dir $false
+                Disable-Task '\' $task; $script:CurrentItem = ''
+                Assert ([string](Get-ScheduledTask -TaskName $task).State -eq 'Disabled') 'The task was not turned off. / Завдання не вимкнено.'
+                $null = Invoke-TestJob @{ Action = 'undo'; Undo = @(@{ Folder = $dir; Key = 'PR_CEIP'; Force = $false }) }
+                Assert ([string](Get-ScheduledTask -TaskName $task).State -ne 'Disabled') 'The task was not turned back on. / Завдання не ввімкнено.'
+            } finally { Unregister-ScheduledTask -TaskName $task -Confirm:$false -ErrorAction SilentlyContinue }
+            'services and a task / служби й завдання'
+        }
+        'Uninstalling a program and its leftovers / Видалення програми та її залишків' = {
             $name = 'ApexTune Probe'; $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$name"
             $dir = Join-Path $env:ProgramFiles $name; $config = Join-Path $env:APPDATA $name
             foreach ($d in $dir, $config) { $null = New-Item -ItemType Directory -Path $d -Force; [IO.File]::WriteAllText((Join-Path $d 'a.txt'), 'x') }
             $null = New-Item -Path $key -Force
             foreach ($v in @{ DisplayName = $name; Publisher = 'ApexTune Lab'; InstallLocation = $dir; UninstallString = "cmd.exe /c reg delete `"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\$name`" /f" }.GetEnumerator()) { $null = New-ItemProperty -Path $key -Name $v.Key -Value $v.Value }
             $app = Get-InstalledApps | Where-Object { $_.DisplayName -eq $name } | Select-Object -First 1
-            Assert ([bool]$app) 'Програми немає у списку встановлених.'
+            Assert ([bool]$app) 'The program is not in the list of installed ones. / Програми немає у списку встановлених.'
             $text = Invoke-TestJob @{ Action = 'uninstall'; Uninstall = @(ConvertTo-UninstallJob $app) }
-            Assert ($text -match '##U\|([A-Za-z0-9+/=]+)') 'Немає результату видалення.'
+            Assert ($text -match '##U\|([A-Za-z0-9+/=]+)') 'No uninstall result. / Немає результату видалення.'
             $result = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Matches[1])) | ConvertFrom-Json
-            Assert ([bool]$result.Removed) "Програму не видалено: $($result.Note)"
-            $found = @($result.Items | ForEach-Object { $_.Path }); Assert ($dir -in $found -and $config -in $found) "Знайдено не всі залишки: $($found -join '; ')"
+            Assert ([bool]$result.Removed) "The program was not removed / Програму не видалено: $($result.Note)"
+            $found = @($result.Items | ForEach-Object { $_.Path }); Assert ($dir -in $found -and $config -in $found) "Not all leftovers were found / Знайдено не всі залишки: $($found -join '; ')"
             $null = Invoke-TestJob @{ Action = 'cleanup'; Batch = @(@{ App = $result.App; Items = @($result.Items) }) }
-            Assert (-not (Test-Path -LiteralPath $dir) -and -not (Test-Path -LiteralPath $config)) 'Залишки не прибрано.'
-            "залишків прибрано: $($found.Count)"
+            Assert (-not (Test-Path -LiteralPath $dir) -and -not (Test-Path -LiteralPath $config)) 'The leftovers were not removed. / Залишки не прибрано.'
+            "leftovers removed / залишків прибрано: $($found.Count)"
         }
-        'Мертвий запис автозавантаження' = {
+        'Dead startup entry / Мертвий запис автозавантаження' = {
             $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
             if (-not (Test-Path -LiteralPath $run)) { $null = New-Item -Path $run -Force }
             $null = New-ItemProperty -Path $run -Name 'Apex Dead [1]' -Value "`"$env:SystemDrive\ApexTune_gone\x.exe`"" -Force
             $null = New-ItemProperty -Path $run -Name 'Apex Live' -Value "$env:SystemRoot\System32\notepad.exe" -Force
             $list = @(Get-StartupEntries); $dead = $list | Where-Object { $_.Value -eq 'Apex Dead [1]' } | Select-Object -First 1; $live = $list | Where-Object { $_.Value -eq 'Apex Live' } | Select-Object -First 1
-            Assert ($dead -and (Test-DeadEntry $dead)) 'Мертвий запис не розпізнано.'
-            Assert ($live -and -not (Test-DeadEntry $live)) 'Робочий запис позначено мертвим.'
+            Assert ($dead -and (Test-DeadEntry $dead)) 'The dead entry was not recognized. / Мертвий запис не розпізнано.'
+            Assert ($live -and -not (Test-DeadEntry $live)) 'A working entry was marked as dead. / Робочий запис позначено мертвим.'
             Remove-StartupEntry $dead
             $names = (Get-Item -LiteralPath $run).GetValueNames()
             Remove-ItemProperty -LiteralPath $run -Name 'Apex Live' -ErrorAction SilentlyContinue
-            Assert ('Apex Dead [1]' -notin $names -and 'Apex Live' -in $names) 'Прибрано не той запис.'
-            'копію запису збережено'
+            Assert ('Apex Dead [1]' -notin $names -and 'Apex Live' -in $names) 'The wrong entry was removed. / Прибрано не той запис.'
+            'a copy of the entry is kept / копію запису збережено'
         }
-        'Диски, папки, звіт про помилку' = {
+        'Drives, folders, problem report / Диски, папки, звіт про помилку' = {
             $dir = Join-Path $lab 'space'; $null = New-Item -ItemType Directory -Path "$dir\a\b", "$dir\c" -Force
             [IO.File]::WriteAllBytes("$dir\a\b\1.bin", (New-Object byte[] 12MB)); [IO.File]::WriteAllBytes("$dir\c\2.bin", (New-Object byte[] 3MB))
             Add-Type -TypeDefinition $SpaceSource -IgnoreWarnings; $scan = New-Object ApexTune.Space; $scan.Scan($dir)
-            Assert ($scan.Root.Size -eq 15MB -and $scan.Root.Items[0].Name -eq 'a' -and $scan.Big.Count -eq 1) "Неправильний розмір: $($scan.Root.Size)"
+            Assert ($scan.Root.Size -eq 15MB -and $scan.Root.Items[0].Name -eq 'a' -and $scan.Big.Count -eq 1) "Wrong size / Неправильний розмір: $($scan.Root.Size)"
             Initialize-SetupFolder
-            Assert (@(Get-ChildItem -Path (Join-Path $SetupDir '1_Reg\*.reg')).Count -eq 1 -and (Test-Path -LiteralPath (Join-Path $SetupDir '4_GPU'))) 'Папки Setup не створено.'
+            Assert (@(Get-ChildItem -Path (Join-Path $SetupDir '1_Reg\*.reg')).Count -eq 1 -and (Test-Path -LiteralPath (Join-Path $SetupDir '4_GPU'))) 'The Setup folders were not created. / Папки Setup не створено.'
             [IO.File]::WriteAllText((Join-Path $LogDir 'ApexTune_probe.txt'), "C:\Users\$env:USERNAME\x $env:USERNAME $env:COMPUTERNAME")
             $x = Join-Path $lab 'report'; Expand-Archive -LiteralPath (New-ProblemReport @('EX_EXT') '') -DestinationPath $x
             $all = @(Get-ChildItem -LiteralPath $x -File | ForEach-Object { [IO.File]::ReadAllText($_.FullName) }) -join "`n"
-            Assert ($all -match 'ApexTune' -and $all -notmatch [regex]::Escape($env:COMPUTERNAME) -and $all -notmatch "\b$([regex]::Escape($env:USERNAME))\b") 'У звіті лишилися особисті дані.'
-            'гаразд'
+            Assert ($all -match 'ApexTune' -and $all -notmatch [regex]::Escape($env:COMPUTERNAME) -and $all -notmatch "\b$([regex]::Escape($env:USERNAME))\b") 'Personal data is left in the report. / У звіті лишилися особисті дані.'
+            'fine / гаразд'
         }
-        'Копія драйверів' = {
+        'Driver backup / Копія драйверів' = {
             $list = @(Get-WindowsDriver -Online -ErrorAction Stop | Where-Object { $_.Driver -like 'oem*.inf' })
-            if (-not $list.Count) { return 'пропущено: на сервері немає драйверів виробників' }
+            if (-not $list.Count) { return 'skipped: the server has no vendor drivers / пропущено: на сервері немає драйверів виробників' }
             $null = Invoke-TestJob @{ Action = 'driversave'; Folder = $lab } 420
             $copy = Get-DriverCopy $lab
-            Assert ($copy -and $copy.Count -gt 0 -and (Test-Path -LiteralPath (Join-Path $lab 'ApexTune\Start.bat'))) 'Копії немає.'
-            "драйверів: $($copy.Count) з $($list.Count)"
+            Assert ($copy -and $copy.Count -gt 0 -and (Test-Path -LiteralPath (Join-Path $lab 'ApexTune\Start.bat'))) 'There is no backup. / Копії немає.'
+            "drivers / драйверів: $($copy.Count) / $($list.Count)"
         }
-        'Оновлення зі старої версії та запуск вікна' = {
+        'Update from an old version and window start / Оновлення зі старої версії та запуск вікна' = {
             $old = Join-Path $lab 'old\ApexTune'; $null = New-Item -ItemType Directory -Path $old -Force
             # $parts тут уже зайнята однойменною змінною самої програми
             foreach ($p in 'ApexTune.ps1', 'Start.bat', 'App') { Copy-Item -LiteralPath (Join-Path $Root $p) -Destination $old -Recurse }
@@ -224,30 +630,30 @@ if ($SelfTest) {
             $server = [PowerShell]::Create().AddScript({ param($Http, $File) $c = $Http.GetContext(); $b = [IO.File]::ReadAllBytes($File); $c.Response.ContentLength64 = $b.Length; $c.Response.OutputStream.Write($b, 0, $b.Length); $c.Response.Close() }).AddArgument($http).AddArgument($Zip)
             $wait = $server.BeginInvoke()
             try { $got = & $UpdateDownload "http://localhost:$port/ApexTune.zip" (Get-Sha256 $Zip) $AppVersion (Join-Path $old 'Data\Update') } finally { $http.Stop(); $server.Dispose() }
-            Assert ([bool]$got.Ok) "Завантаження: $($got.Text)"
+            Assert ([bool]$got.Ok) "Download / Завантаження: $($got.Text)"
             $helper = Join-Path $lab 'install.ps1'; [IO.File]::WriteAllText($helper, $UpdateHelper.ToString(), (New-Object Text.UTF8Encoding($true)))
             $done = Start-Process cmd.exe -ArgumentList '/c exit' -PassThru -WindowStyle Hidden; $done.WaitForExit()
             $p = Start-Process powershell.exe -PassThru -WindowStyle Hidden -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$helper`" -Wait $($done.Id) -Root `"$old\.`""
-            $null = $p.Handle; Assert ($p.WaitForExit(120000)) 'Заміна файлів зависла.'
+            $null = $p.Handle; Assert ($p.WaitForExit(120000)) 'Replacing the files hung. / Заміна файлів зависла.'
             $note = Join-Path $old 'Data\update.txt'; $why = if (Test-Path -LiteralPath $note) { (Get-Content -LiteralPath $note -Raw).Trim() } else { 'ok' }
             $window = $null; $end = (Get-Date).AddSeconds(90)
             while (-not $window -and (Get-Date) -lt $end) { Start-Sleep -Seconds 1; $window = Get-Process powershell -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -eq "ApexTune $AppVersion" } | Select-Object -First 1 }
             foreach ($q in @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like "*$old*" })) { Stop-Process -Id $q.ProcessId -Force -ErrorAction SilentlyContinue }
-            Assert ($why -eq 'ok') "Заміна файлів: $why"
-            Assert ((Get-Tag $old) -eq "v$AppVersion" -and -not (Test-Path -LiteralPath (Join-Path $old 'App\stale.txt'))) 'Файли не замінено.'
-            Assert (Test-Path -LiteralPath (Join-Path $old 'Setup\mine.txt')) 'Папка Setup не вціліла.'
-            Assert ([bool]$window) 'Після оновлення вікно не відкрилося.'
+            Assert ($why -eq 'ok') "Replacing files / Заміна файлів: $why"
+            Assert ((Get-Tag $old) -eq "v$AppVersion" -and -not (Test-Path -LiteralPath (Join-Path $old 'App\stale.txt'))) 'The files were not replaced. / Файли не замінено.'
+            Assert (Test-Path -LiteralPath (Join-Path $old 'Setup\mine.txt')) 'The Setup folder did not survive. / Папка Setup не вціліла.'
+            Assert ([bool]$window) 'The window did not open after the update. / Після оновлення вікно не відкрилося.'
             "2000.1.1 → $AppVersion"
         }
     }
-    $failed = 0; $table = @('| Перевірка | Результат |', '|---|---|')
+    $failed = 0; $table = @('| Test / Перевірка | Result / Результат |', '|---|---|')
     foreach ($name in $tests.Keys) {
         $watch = [Diagnostics.Stopwatch]::StartNew()
         try { $note = "✅ $(& $tests[$name] | Select-Object -Last 1)"; Write-Host "OK    $name  $note" }
         catch { $failed++; $note = "❌ $($_.Exception.Message)"; Write-Host "::error title=$name::$($_.Exception.Message -replace '\r?\n', '%0A')" }
-        $table += "| $name | $($note -replace '\r?\n', ' ' -replace '\|', '/') ($([int]$watch.Elapsed.TotalSeconds) с) |"
+        $table += "| $name | $($note -replace '\r?\n', ' ' -replace '\|', '/') ($([int]$watch.Elapsed.TotalSeconds) s) |"
     }
-    if ($env:GITHUB_STEP_SUMMARY) { [IO.File]::AppendAllText($env:GITHUB_STEP_SUMMARY, "## Перевірка ApexTune $AppVersion`n`n$($table -join "`n")`n", (New-Object Text.UTF8Encoding($false))) }
+    if ($env:GITHUB_STEP_SUMMARY) { [IO.File]::AppendAllText($env:GITHUB_STEP_SUMMARY, "## ApexTune ${AppVersion}: tests / перевірка`n`n$($table -join "`n")`n", (New-Object Text.UTF8Encoding($false))) }
     Remove-Item -LiteralPath $lab -Recurse -Force -ErrorAction SilentlyContinue
     exit $failed
 }
@@ -259,9 +665,9 @@ if (-not $Publish) {
     New-Archive $repo $zip
     $hash = Get-Sha256 $zip
     Set-GetScript $tag $hash
-    Write-Host "Тег:     $tag"
-    Write-Host "Архів:   $zip"
-    Write-Host "SHA-256: $hash (записано в get.ps1)"
+    Write-Host "Tag:     $tag"
+    Write-Host "Archive: $zip"
+    Write-Host "SHA-256: $hash (written to get.ps1 / записано в get.ps1)"
     return
 }
 
@@ -273,11 +679,12 @@ $zip = Join-Path $work 'ApexTune.zip'
 $sent = Join-Path $repo 'ApexTune.zip'
 $uploaded = Test-Path -LiteralPath $sent
 if ($uploaded) {
+    # a ready archive was put into main: the code comes from it, and the archive itself becomes the release file
     # у main поклали готовий архів: код беремо з нього, а сам архів стає файлом релізу
     Move-Item -LiteralPath $sent -Destination $zip
     Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $work 'x') -Force
     $source = Join-Path $work 'x\ApexTune'
-    foreach ($p in $parts) { if (-not (Test-Path -LiteralPath (Join-Path $source $p))) { throw "В ApexTune.zip немає ApexTune\$p. Завантажте архів, не перепаковуючи його." } }
+    foreach ($p in $parts) { if (-not (Test-Path -LiteralPath (Join-Path $source $p))) { throw "ApexTune.zip has no ApexTune\$p. Upload the archive without repacking it. / В ApexTune.zip немає ApexTune\$p. Завантажте архів, не перепаковуючи його." } }
     Test-Code $source
     foreach ($p in $parts) {
         $old = Join-Path $repo $p
@@ -292,23 +699,25 @@ if ($uploaded) {
 Test-Code $repo
 $tag = Get-Tag $repo
 $tags = @(& gh release list --limit 200 --json tagName --jq '.[].tagName')
-if ($LASTEXITCODE -ne 0) { throw 'Не вдалося отримати список релізів.' }
+if ($LASTEXITCODE -ne 0) { throw 'Could not get the list of releases. / Не вдалося отримати список релізів.' }
 $exists = $tag -in $tags
 if ($exists -and -not $uploaded) {
-    Write-Host "::notice::Реліз $tag уже є. Щоб випустити новий, змініть версію в ApexTune.ps1."
+    Write-Host "::notice::Release $tag already exists. To make a new one, change the version in ApexTune.ps1. / Реліз $tag уже є. Щоб випустити новий, змініть версію в ApexTune.ps1."
     return
 }
 if (-not $uploaded) { New-Archive $repo $zip }
 
+# Tests on this Windows machine. If something fails, there is no release. An empty skip-tests.txt in main skips them once.
 # Перевірка на цьому Windows-комп'ютері. Якщо щось не працює, реліз не виходить.
 # Обійти її один раз можна порожнім файлом skip-tests.txt у main: після випуску він видаляється.
 $skipFile = Join-Path $repo 'skip-tests.txt'
 $skipped = Test-Path -LiteralPath $skipFile
-if ($skipped) { Remove-Item -LiteralPath $skipFile -Force; Write-Host '::warning::Є файл skip-tests.txt, тому реліз виходить без перевірки.' }
+if ($skipped) { Remove-Item -LiteralPath $skipFile -Force; Write-Host '::warning::skip-tests.txt is present, so the release goes out without tests. / Є файл skip-tests.txt, тому реліз виходить без перевірки.' }
 else {
     $shotDir = Join-Path $repo 'shots'
     $problems = @()
     foreach ($mode in 'Smoke', 'SelfTest') {
+        # a clean copy for each check: the release archive itself is not touched
         # окрема чиста копія для кожної перевірки: сам архів для релізу не змінюється
         $run = Join-Path $work $mode
         $null = New-Item -ItemType Directory -Path $run -Force
@@ -316,18 +725,55 @@ else {
         $more = if ($mode -eq 'Smoke') { "-Shots `"$shotDir`"" } else { "-Zip `"$zip`"" }
         $p = Start-Process powershell.exe -PassThru -NoNewWindow -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $repo 'Release.ps1')`" -$mode `"$run\ApexTune`" $more"
         $null = $p.Handle
-        if (-not $p.WaitForExit($(if ($mode -eq 'Smoke') { 240000 } else { 720000 }))) { $p.Kill(); $problems += if ($mode -eq 'Smoke') { 'вікно не закрилося за 4 хвилини' } else { 'перевірки не завершилися за 12 хвилин' } }
-        elseif ($mode -eq 'Smoke' -and ($p.ExitCode -ne 0 -or -not (Test-Path -Path "$shotDir\*.png"))) { $problems += 'вікно ApexTune не відкрилося' }
-        elseif ($p.ExitCode -ne 0) { $problems += "не пройдено перевірок: $($p.ExitCode)" }
+        if (-not $p.WaitForExit($(if ($mode -eq 'Smoke') { 300000 } else { 720000 }))) { $p.Kill(); $problems += if ($mode -eq 'Smoke') { 'the window did not close in 5 minutes / вікно не закрилося за 5 хвилин' } else { 'the tests did not finish in 12 minutes / перевірки не завершилися за 12 хвилин' } }
+        elseif ($mode -eq 'Smoke' -and ($p.ExitCode -ne 0 -or -not (Test-Path -Path "$shotDir\uk_*.png"))) { $problems += 'the ApexTune window did not open or did not switch the language / вікно ApexTune не відкрилося або не змінило мову' }
+        elseif ($p.ExitCode -ne 0) { $problems += "failed tests / не пройдено перевірок: $($p.ExitCode)" }
     }
-    if ($problems.Count) { throw "Реліз не випущено: $($problems -join '; '). Причини вказано вище." }
-    Write-Host 'Усі перевірки пройдено у Windows PowerShell 5.1.'
+    if ($problems.Count) { throw "The release was not published / Реліз не випущено: $($problems -join '; '). See the reasons above / Причини вказано вище." }
+    Write-Host 'All tests passed in Windows PowerShell 5.1. / Усі перевірки пройдено у Windows PowerShell 5.1.'
+
+    # Start time next to the previous release. It only informs: a slow start or a failed measurement never stops the release.
+    # Час запуску поруч із попереднім релізом. Це лише довідка: повільний старт чи невдале вимірювання релізу не зупиняє.
+    try {
+        $sets = [ordered]@{ $tag = $zip }
+        $prior = @($tags | Where-Object { $_ -ne $tag }) | Select-Object -First 1
+        if ($prior) {
+            $null = & gh release download $prior --pattern ApexTune.zip --dir (Join-Path $work 'prior') --clobber
+            $priorZip = Join-Path $work 'prior\ApexTune.zip'
+            if (Test-Path -LiteralPath $priorZip) { $sets[$prior] = $priorZip }
+        }
+        $times = @{}
+        foreach ($name in $sets.Keys) { $times[$name] = @(); Expand-Archive -LiteralPath $sets[$name] -DestinationPath (Join-Path $work "time_$name") -Force }
+        # three starts each, in turn, and the middle result / по три запуски по черзі, береться середній результат
+        foreach ($round in 1..3) {
+            foreach ($name in $sets.Keys) {
+                $run = Join-Path $work "time_$name\ApexTune"; $file = Join-Path $run 'time.txt'
+                Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue
+                $p = Start-Process powershell.exe -PassThru -NoNewWindow -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $repo 'Release.ps1')`" -Timing `"$run`""
+                $null = $p.Handle
+                if (-not $p.WaitForExit(90000)) { $p.Kill(); throw "$name did not open in 90 s / не відкрився за 90 с" }
+                if (Test-Path -LiteralPath $file) { $n = [IO.File]::ReadAllText($file).Trim() -split ' '; $times[$name] += [pscustomobject]@{ Shown = [int]$n[0]; Ready = [int]$n[1] } }
+            }
+        }
+        $middle = { param($List, [string]$Field) $v = @($List | ForEach-Object { $_.$Field } | Sort-Object); $v[[int][Math]::Floor(($v.Count - 1) / 2)] / 1000 }
+        $rows = @('| Version / Версія | Window, s / Вікно, с | Ready, s / Готове, с | Starts / Запусків |', '|---|---|---|---|'); $ready = @{}
+        foreach ($name in $sets.Keys) {
+            if (-not $times[$name].Count) { $rows += "| $name | — | — | 0 |"; continue }
+            $ready[$name] = & $middle $times[$name] 'Ready'
+            $rows += [string]::Format([Globalization.CultureInfo]::InvariantCulture, '| {0} | {1:0.0} | {2:0.0} | {3} |', $name, (& $middle $times[$name] 'Shown'), $ready[$name], $times[$name].Count)
+        }
+        $rows | ForEach-Object { Write-Host $_ }
+        if ($env:GITHUB_STEP_SUMMARY) { [IO.File]::AppendAllText($env:GITHUB_STEP_SUMMARY, "## Start time / Час запуску`n`n$($rows -join "`n")`n", (New-Object Text.UTF8Encoding($false))) }
+        if ($prior -and $ready[$tag] -and $ready[$prior] -and $ready[$tag] -gt $ready[$prior] * 1.25 + 0.5) { Write-Host "::warning::$tag starts slower than $prior. / $tag запускається повільніше, ніж $prior." }
+        elseif (-not $ready[$tag]) { Write-Host '::warning::The start time was not measured. / Час запуску не виміряно.' }
+    } catch { Write-Host "::warning::The start time was not measured / Час запуску не виміряно: $($_.Exception.Message -replace '\r?\n', ' ')" }
 }
 
 $hash = Get-Sha256 $zip
 Invoke-Tool git @('config', 'user.name', 'github-actions[bot]')
 Invoke-Tool git @('config', 'user.email', '41898282+github-actions[bot]@users.noreply.github.com')
 
+# 1. code from the archive, 2. release, 3. get.ps1: the quick start command never points to a release that does not exist yet
 # 1. код із архіву, 2. реліз, 3. get.ps1: команда швидкого запуску ніколи не веде до релізу, якого ще немає
 function Save-Main([string[]]$Paths, [string]$Message) {
     Invoke-Tool git (@('add', '-A', '--') + $Paths)
@@ -343,6 +789,7 @@ if ($exists) { Invoke-Tool gh @('release', 'upload', $tag, $zip, '--clobber') }
 else {
     $about = Join-Path $repo 'RELEASE.md'
     $release = @('release', 'create', $tag, $zip, '--title', "ApexTune $($tag.TrimStart('v'))")
+    # the description comes from RELEASE.md if it is about this very version
     # опис беремо з RELEASE.md, якщо він саме про цю версію
     if ((Test-Path -LiteralPath $about) -and [IO.File]::ReadAllText($about).Contains($tag.TrimStart('v'))) { $release += '--notes-file', $about } else { $release += '--generate-notes' }
     Invoke-Tool gh $release
@@ -350,5 +797,5 @@ else {
 
 Set-GetScript $tag $hash
 $last = @('get.ps1'); if ($skipped) { $last += 'skip-tests.txt' }
-Save-Main $last "get.ps1 для $tag"
-Write-Host "::notice::Реліз $tag опубліковано. SHA-256: $hash"
+Save-Main $last "get.ps1 for $tag"
+Write-Host "::notice::Release $tag is published / Реліз $tag опубліковано. SHA-256: $hash"
