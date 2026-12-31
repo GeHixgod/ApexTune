@@ -1,0 +1,16 @@
+name: "💡 Idea / Пропозиція"
+description: "Suggest an improvement / Запропонувати покращення"
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: "What would you improve? / Що покращити?"
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: "Why is it useful? / Навіщо це потрібно?"
+    validations:
+      required: false
