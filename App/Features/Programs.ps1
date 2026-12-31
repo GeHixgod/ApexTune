@@ -121,12 +121,106 @@ function Get-WingetPath {
     return $null
 }
 
-# Три способи від найлегшого до найважчого; усі пакети лише від Microsoft
+# Витягує з архіву на сервері лише потрібні файли, а не весь архів: сервер віддає файл частинами.
+# $Pick вирішує за назвою, чи потрібен файл. $Say отримує назву файлу, скільки байтів є і скільки всього
+function Receive-ZipEntries([string]$Url, [scriptblock]$Pick, [string]$Dir, [scriptblock]$Say) {
+    $part = Join-Path $Dir 'part.tmp'; $bits = [BitConverter]
+    $end = Receive-WebFile $Url $part $null 0 0
+    # перелік файлів архіву лежить наприкінці
+    $first = [Math]::Max([long]0, $end.Size - 70000)
+    $null = Receive-WebFile $end.Url $part $null $first ($end.Size - 1)
+    $b = [IO.File]::ReadAllBytes($part)
+    $at = $b.Length - 22
+    while ($at -ge 0 -and $bits::ToUInt32($b, $at) -ne 0x06054b50) { $at-- }
+    if ($at -lt 0) { throw 'Не вдалося прочитати архів.' }
+    $count = [long]$bits::ToUInt16($b, $at + 10); $size = [long]$bits::ToUInt32($b, $at + 12); $list = [long]$bits::ToUInt32($b, $at + 16)
+    # великі архіви мають другий, 64-бітний запис перед першим
+    if ($at -ge 20 -and $bits::ToUInt32($b, $at - 20) -eq 0x07064b50) {
+        $x = $bits::ToInt64($b, $at - 12) - $first
+        if ($x -lt 0 -or $bits::ToUInt32($b, $x) -ne 0x06064b50) { throw 'Не вдалося прочитати архів.' }
+        $count = $bits::ToInt64($b, $x + 32); $size = $bits::ToInt64($b, $x + 40); $list = $bits::ToInt64($b, $x + 48)
+    }
+    if ($list -lt $first) { $null = Receive-WebFile $end.Url $part $null $list ($list + $size - 1); $b = [IO.File]::ReadAllBytes($part); $first = $list }
+    $p = [int]($list - $first); $found = @()
+    for ($i = 0; $i -lt $count; $i++) {
+        if ($bits::ToUInt32($b, $p) -ne 0x02014b50) { throw 'Не вдалося прочитати архів.' }
+        $nameSize = $bits::ToUInt16($b, $p + 28); $more = $bits::ToUInt16($b, $p + 30)
+        $name = [Text.Encoding]::UTF8.GetString($b, $p + 46, $nameSize)
+        $e = @{ Name = $name; Kind = $bits::ToUInt16($b, $p + 10); Packed = [long]$bits::ToUInt32($b, $p + 20); Size = [long]$bits::ToUInt32($b, $p + 24); At = [long]$bits::ToUInt32($b, $p + 42) }
+        # числа, які не вмістилися в 32 біти, стоять у додатковому полі 1 саме в цьому порядку
+        $m = $p + 46 + $nameSize; $stop = $m + $more
+        while ($m + 4 -le $stop) {
+            if ($bits::ToUInt16($b, $m) -eq 1) {
+                $v = $m + 4
+                foreach ($k in 'Size', 'Packed', 'At') { if ($e[$k] -eq [long][uint32]::MaxValue) { $e[$k] = $bits::ToInt64($b, $v); $v += 8 } }
+            }
+            $m += 4 + $bits::ToUInt16($b, $m + 2)
+        }
+        if (& $Pick $name) { $found += $e }
+        $p = $stop + $bits::ToUInt16($b, $p + 32)
+    }
+    foreach ($e in $found) {
+        if ($e.Kind -notin 0, 8) { throw 'Не вдалося прочитати архів.' }
+        $path = Join-Path $Dir (Split-Path $e.Name -Leaf); $from = $null; $to = $null; $data = $null
+        # перед вмістом стоїть заголовок: 30 байтів, назва й додаткове поле
+        $null = Receive-WebFile $end.Url $part $null $e.At ($e.At + 29)
+        $h = [IO.File]::ReadAllBytes($part)
+        if ($bits::ToUInt32($h, 0) -ne 0x04034b50) { throw 'Не вдалося прочитати архів.' }
+        $start = $e.At + 30 + $bits::ToUInt16($h, 26) + $bits::ToUInt16($h, 28)
+        $leaf = Split-Path $path -Leaf
+        $null = Receive-WebFile $end.Url $part { param($Got, $All) & $Say $leaf $Got $All } $start ($start + $e.Packed - 1)
+        try {
+            $from = [IO.File]::OpenRead($part)
+            $data = if ($e.Kind -eq 8) { New-Object IO.Compression.DeflateStream($from, [IO.Compression.CompressionMode]::Decompress) } else { $from }
+            $to = [IO.File]::Create($path); $data.CopyTo($to)
+            if ($to.Length -ne $e.Size) { throw 'Завантажений файл порожній або неповний.' }
+        } finally { foreach ($s in $to, $data, $from) { if ($s) { $s.Dispose() } } }
+        $path
+    }
+    Remove-Item -LiteralPath $part -Force -ErrorAction SilentlyContinue
+}
+
+# Чи є вже на ПК потрібний winget пакет. Назва файлу: Назва_версія_архітектура.appx
+function Test-PackageReady([string]$File) {
+    $name, $version, $arch = [IO.Path]::GetFileNameWithoutExtension($File) -split '_'
+    foreach ($p in @(Get-AppxPackage -Name $name -ErrorAction SilentlyContinue)) {
+        if ("$($p.Architecture)" -eq $arch -and [version]"$($p.Version)" -ge [version]$version) { return $true }
+    }
+    return $false
+}
+
+# Способи від найшвидшого до найдовшого; усі пакети лише від Microsoft
 function Install-Winget {
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    $family = 'Microsoft.DesktopAppInstaller_8wekyb3d8bbwe'
+    $base = 'https://github.com/microsoft/winget-cli/releases/latest/download'
+    $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'x64' }
+    $say = {
+        param($Name, $Got, $All)
+        if ($script:Ctl -and (Test-Path -LiteralPath "$($script:Ctl).cancel")) { throw 'Скасовано.' }
+        Send-SetupProgress "Готую winget: $(Format-Size $Got) з $(Format-Size $All) ($Name)" ($Got / [Math]::Max([long]1, [long]$All))
+    }
     $ways = [ordered]@{
         'реєстрація вбудованого App Installer' = {
-            Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe -ErrorAction Stop
+            Add-AppxPackage -RegisterByFamilyName -MainPackage $family -ErrorAction Stop
+        }
+        'швидке завантаження з GitHub Microsoft' = {
+            # у повному наборі понад 300 МБ для всіх видів процесорів: беремо лише файли для цього ПК
+            $deps = @(Receive-ZipEntries "$base/DesktopAppInstaller_Dependencies.zip" { param($n) $n -like "$arch/*.appx" -and -not (Test-PackageReady (Split-Path $n -Leaf)) } $tmp $say)
+            $main = @(Receive-ZipEntries "$base/$family.msixbundle" { param($n) $n -eq "AppInstaller_$arch.msix" } $tmp $say)
+            if ($main.Count -ne 1) { throw 'У пакеті winget немає файлу для цього процесора.' }
+            Send-SetupProgress 'Встановлюю winget' 0.99
+            $more = @{}; if ($deps.Count) { $more.DependencyPath = $deps }
+            Add-AppxPackage -Path $main[0] @more -ErrorAction Stop
+        }
+        'повне завантаження з GitHub Microsoft' = {
+            $bundle = Join-Path $tmp 'winget.msixbundle'; $zip = Join-Path $tmp 'deps.zip'
+            $null = Receive-WebFile "$base/$family.msixbundle" $bundle { param($Got, $All) & $say 'winget' $Got $All }
+            $null = Receive-WebFile "$base/DesktopAppInstaller_Dependencies.zip" $zip { param($Got, $All) & $say 'winget' $Got $All }
+            Expand-Archive -LiteralPath $zip -DestinationPath $tmp -Force
+            Send-SetupProgress 'Встановлюю winget' 0.99
+            $deps = @(Get-ChildItem -LiteralPath (Join-Path $tmp $arch) -Filter *.appx | ForEach-Object { $_.FullName })
+            Add-AppxPackage -Path $bundle -DependencyPath $deps -ErrorAction Stop
         }
         'модуль Microsoft.WinGet.Client' = {
             Install-PackageProvider -Name NuGet -Force -ErrorAction Stop | Out-Null
@@ -134,26 +228,23 @@ function Install-Winget {
             Import-Module Microsoft.WinGet.Client -ErrorAction Stop
             Repair-WinGetPackageManager -Force -Latest -ErrorAction Stop | Out-Null
         }
-        'завантаження з GitHub Microsoft' = {
-            $tmp = Join-Path $env:TEMP ('ApexTune_winget_' + [guid]::NewGuid().ToString('N'))
-            New-Item -ItemType Directory -Path $tmp -Force | Out-Null
-            try {
-                $base = 'https://github.com/microsoft/winget-cli/releases/latest/download'
-                $bundle = Join-Path $tmp 'winget.msixbundle'
-                $zip = Join-Path $tmp 'deps.zip'
-                Invoke-WebRequest "$base/Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle" -OutFile $bundle -UseBasicParsing -ErrorAction Stop
-                Invoke-WebRequest "$base/DesktopAppInstaller_Dependencies.zip" -OutFile $zip -UseBasicParsing -ErrorAction Stop
-                Expand-Archive -LiteralPath $zip -DestinationPath $tmp -Force
-                $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'x64' }
-                $deps = @(Get-ChildItem -LiteralPath (Join-Path $tmp $arch) -Filter *.appx | ForEach-Object { $_.FullName })
-                Add-AppxPackage -Path $bundle -DependencyPath $deps -ErrorAction Stop
-            } finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
-        }
     }
-    foreach ($name in $ways.Keys) {
+    # вбудованого App Installer може не бути зовсім (LTSC): тоді реєструвати нічого
+    if (-not @(Get-AppxPackage -AllUsers -Name Microsoft.DesktopAppInstaller -ErrorAction SilentlyContinue).Count) { $ways.RemoveAt(0) }
+    Log '  winget на цьому ПК немає. Встановлюю його один раз, далі програми ставитимуться одразу.'
+    foreach ($name in @($ways.Keys)) {
         if (-not (Wait-JobControl)) { return $null }
         Log "  winget: $name..."
-        try { & $ways[$name] } catch { Log "    Не вдалося: $($_.Exception.Message)" 'DarkYellow' }
+        Send-SetupProgress 'Готую winget'
+        $tmp = Join-Path $env:TEMP ('ApexTune_winget_' + [guid]::NewGuid().ToString('N'))
+        try {
+            $null = New-Item -ItemType Directory -Path $tmp -Force
+            $null = & $ways[$name]
+        } catch {
+            if ($script:Ctl -and (Test-Path -LiteralPath "$($script:Ctl).cancel")) { return $null }
+            Log "    Не вийшло, пробую інший спосіб. Причина: $($_.Exception.GetBaseException().Message)"
+            continue
+        } finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
         # реєстрація пакета буває не миттєвою
         foreach ($try in 1..5) {
             $path = Get-WingetPath
@@ -161,8 +252,43 @@ function Install-Winget {
             Start-Sleep -Seconds 2
         }
     }
+    if (-not (Wait-JobControl)) { return $null }
     Log '  winget встановити не вдалося: відкрию офіційні сайти.' 'DarkYellow'
     return $null
+}
+
+# Програми поза winget, які ApexTune ставить сам: файл останнього випуску з офіційного GitHub (поле Repo каталогу).
+# Поруч із файлом автор кладе його контрольну суму: <файл>.sha256
+$DirectSetup = @{
+    'web:Arke' = @{ x64 = 'arke-setup.exe'; arm64 = 'arke-arm64-setup.exe'; Flags = '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' }
+}
+
+function Install-Direct($App) {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    $plan = $DirectSetup[$App.Id]
+    $name = $plan[$(if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'x64' })]
+    $url = "$($App.Repo)/releases/latest/download/$name"
+    $tmp = Join-Path $env:TEMP ('ApexTune_app_' + [guid]::NewGuid().ToString('N'))
+    try {
+        $null = New-Item -ItemType Directory -Path $tmp -Force
+        $file = Join-Path $tmp $name
+        Log "    Завантажую $name з офіційного GitHub..."
+        $null = Receive-WebFile "$url.sha256" "$file.sha256"
+        $null = Receive-WebFile $url $file {
+            param($Got, $All)
+            if ($script:Ctl -and (Test-Path -LiteralPath "$($script:Ctl).cancel")) { throw 'Скасовано.' }
+            Send-SetupProgress "Завантажую ${name}: $(Format-Size $Got) з $(Format-Size $All)" (0.6 * $Got / [Math]::Max([long]1, [long]$All))
+        }
+        $want = [regex]::Match([IO.File]::ReadAllText("$file.sha256"), '[0-9a-fA-F]{64}').Value
+        if (-not $want -or (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $want) { throw 'Контрольна сума файлу не збігається з офіційною. Файл не запущено.' }
+        Log '    Контрольна сума збігається з офіційною.'
+        if (Start-Installer $file $plan.Flags) { return }
+    } catch {
+        # людина натиснула «Зупинити»: сайт не потрібен
+        if ($script:Ctl -and (Test-Path -LiteralPath "$($script:Ctl).cancel")) { Log '    Встановлення зупинено.' 'DarkYellow'; return }
+        Log "    Не вдалося встановити: $($_.Exception.GetBaseException().Message)" 'Red'
+    } finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+    Open-AppSite $App
 }
 
 function Install-Apps([string[]]$Ids, [switch]$Update) {
@@ -177,8 +303,9 @@ function Install-Apps([string[]]$Ids, [switch]$Update) {
         Start-Step
         Log "> $($app.Name)" 'Cyan'
         try {
-            # Id виду web:Назва: програми немає у winget, відкриваємо офіційну сторінку завантаження
-            if ($app.Id -like 'web:*') {
+            # Id виду web:Назва: програми немає у winget. Або ставимо самі, або відкриваємо офіційну сторінку завантаження
+            if ($DirectSetup[$app.Id]) { Install-Direct $app }
+            elseif ($app.Id -like 'web:*') {
                 Log '    Немає у winget: завантажте інсталятор з офіційної сторінки, яка відкрилася.' 'DarkYellow'
                 Open-AppSite $app
             } elseif (-not $winget -or $app.Name -eq 'Spotify') {
@@ -187,7 +314,10 @@ function Install-Apps([string[]]$Ids, [switch]$Update) {
                 Open-AppSite $app
             } else {
                 $verb = if ($Update) { 'upgrade' } else { 'install' }
-                & $winget $verb --id $app.Id -e --source winget --accept-source-agreements --accept-package-agreements
+                $said = '--id', $app.Id, '-e', '--source', 'winget', '--accept-source-agreements', '--accept-package-agreements'
+                & $winget $verb @said
+                # 0x8A15000F: щойно встановлений winget ще не має списку програм
+                if ($LASTEXITCODE -eq -1978335217) { & $winget source reset --force; & $winget $verb @said }
                 if ($LASTEXITCODE -eq 0) { Log '    Готово.' 'Green' }
                 elseif ($LASTEXITCODE -in -1978335189, -1978335135) { Log $(if ($Update) { '    Новішої версії немає.' } else { '    Вже встановлено.' }) 'DarkGray' }
                 elseif ($Update) { Log "    Не вдалося оновити: winget повернув код $LASTEXITCODE. Закрийте програму й повторіть." 'Red' }

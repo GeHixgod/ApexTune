@@ -6,7 +6,7 @@ function Get-UselessTweaks {
         $list.PR_SYNC = 'У Windows Home ця політика не діє. Вимкнути синхронізацію можна в «Параметри» → «Облікові записи».'
     }
     if ($script:EditionId -match 'EnterpriseS') { $list.NOUPDATE = 'Windows LTSC і так не отримує щорічних оновлень функцій.' }
-    if ($script:WinBuild -and $script:WinBuild -lt 22000) { $list.TB_LEFT = 'У Windows 10 значки й так ліворуч.' }
+    if ($script:WinBuild -and $script:WinBuild -lt 22000) { $list.TB_LEFT = 'У Windows 10 значки й так ліворуч.'; $list.TB_TRAY = 'Цей перелік значків є лише у Windows 11.' }
     if ($script:WinBuild -and $script:WinBuild -lt 22621) { $list.QL_ENDTASK = 'Ця функція з''явилася у Windows 11 22H2.' }
     if ($script:WinBuild -and $script:WinBuild -lt 26100) { $list.AI_PAGE = 'Ця сторінка з''явилася у Windows 11 24H2.' }
     if ($script:WinBuild -and $script:WinBuild -lt 22631) { $list.EX_GALLERY = '«Галерея» з''явилася у Windows 11 23H2.' }

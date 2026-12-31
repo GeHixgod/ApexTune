@@ -211,6 +211,17 @@ $AccountCheck = {
     }
 }
 
+# --- перезапуск Провідника ---
+# Windows сама запускає Провідник знову, від імені людини. Якщо за 5 секунд він не з'явився, запускаємо ми
+function Restart-Explorer {
+    $find = { $own = [Diagnostics.Process]::GetCurrentProcess().SessionId; @(Get-Process -Name explorer -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $own }) }
+    foreach ($p in @(& $find)) { try { Stop-Process -Id $p.Id -Force -ErrorAction Stop } catch { } }
+    $timer = New-Object Windows.Threading.DispatcherTimer
+    $timer.Interval = [TimeSpan]::FromSeconds(5)
+    $timer.Add_Tick({ $this.Stop(); if (-not @(& $find).Count) { Start-Process explorer.exe } }.GetNewClosure())
+    $timer.Start()
+}
+
 # --- старі копії та журнали ---
 # Журнали відкату (undo.csv) не чіпаємо ніколи: без них зміни вже не повернути.
 function Get-OldFiles([int]$Days = 30) {

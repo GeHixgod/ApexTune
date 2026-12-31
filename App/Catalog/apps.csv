@@ -40,7 +40,7 @@
 Утиліти,Bitwarden,Bitwarden.Bitwarden,https://bitwarden.com/download/,https://github.com/bitwarden/clients,Менеджер паролів із синхронізацією між пристроями.
 Утиліти,KeePassXC,KeePassXCTeam.KeePassXC,https://keepassxc.org/download/,https://github.com/keepassxreboot/keepassxc,"Менеджер паролів, що зберігає базу локально."
 Програми на Rust,WinRust,web:WinRust,https://github.com/HuhDept/WinRust/releases/latest,https://github.com/HuhDept/WinRust,"Заміна панелі завдань, Провідника, пошуку й диспетчера завдань. Обережно: може вимкнути Windows Search і Explorer, exe без цифрового підпису. Спершу спробуйте на віртуальній машині."
-Програми на Rust,Arke,web:Arke,https://github.com/Koimsurai/Arke/releases/latest,https://github.com/Koimsurai/Arke,"Швидкий файловий менеджер: вкладки, миттєвий пошук, перегляд файлів. Завантажуйте лише з GitHub: є підроблені сайти."
+Програми на Rust,Arke,web:Arke,https://github.com/Koimsurai/Arke/releases/latest,https://github.com/Koimsurai/Arke,"Швидкий файловий менеджер: вкладки, миттєвий пошук, перегляд файлів. ApexTune бере його лише з офіційного GitHub: є підроблені сайти."
 Програми на Rust,Krokiet,qarmin.krokiet,https://github.com/qarmin/czkawka/releases/latest,https://github.com/qarmin/czkawka,"Пошук дублікатів, схожих фото, великих і порожніх файлів. Портативна: без ярлика в меню «Пуск»."
 Програми на Rust,Zed,ZedIndustries.Zed,https://zed.dev/download,https://github.com/zed-industries/zed,Дуже швидкий редактор коду з малюванням на відеокарті.
 Програми на Rust,Handy,cjpais.Handy,https://handy.computer/,https://github.com/cjpais/Handy,"Диктування голосом у будь-яку програму, розпізнавання працює локально."

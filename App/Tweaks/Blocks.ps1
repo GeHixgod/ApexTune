@@ -24,10 +24,11 @@ $Blocks = @{
 
     'CTX' = {
         $clsid = 'HKCU:\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}'
-        Act (-not (Test-Path -LiteralPath $clsid)) {
+        # діє лише порожнє значення за замовчуванням: самого розділу замало
+        Act ($null -eq (Get-RegValue "$clsid\InprocServer32" '(default)')) {
             Add-Undo 'regkey' $clsid '' '' '<absent>' '<present>'
-            New-Item -Path "$clsid\InprocServer32" -Force | Out-Null
-            Set-ItemProperty -LiteralPath "$clsid\InprocServer32" -Name '(default)' -Value '' -ErrorAction SilentlyContinue
+            New-Item -Path "$clsid\InprocServer32" -Force -ErrorAction Stop | Out-Null
+            Set-ItemProperty -LiteralPath "$clsid\InprocServer32" -Name '(default)' -Value '' -ErrorAction Stop
         }
     }
 
@@ -108,6 +109,13 @@ $Blocks = @{
     'TB_LEFT'   = { Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'TaskbarAl' 0 }
     'TB_SEARCH' = { Set-Reg $Choices.TB_SEARCH.Path $Choices.TB_SEARCH.Name (Get-Pick 'TB_SEARCH') }
     'TB_VIEW'   = { Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'ShowTaskViewButton' 0 }
+    # Windows 11 пам'ятає вибір для кожного значка окремо, спільного перемикача немає
+    'TB_TRAY'   = {
+        $box = 'HKCU:\Control Panel\NotifyIconSettings'
+        $icons = @(Get-ChildItem -LiteralPath $box -ErrorAction SilentlyContinue)
+        if (-not $icons.Count) { Set-NoUse 'Windows ще не має жодного значка програми в треї.'; return }
+        foreach ($i in $icons) { Set-Reg "$box\$($i.PSChildName)" 'IsPromoted' 1 }
+    }
     'VS_GLASS'  = { Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' 'EnableTransparency' 0 }
     'VS_DARK'   = {
         $look = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'

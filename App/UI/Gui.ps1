@@ -19,11 +19,11 @@ function Show-Gui {
   <Window.Resources>
 <!--THEME-->
     <Style x:Key="Dock" TargetType="RadioButton">
-      <Setter Property="Cursor" Value="Hand"/><Setter Property="Margin" Value="2,0"/><Setter Property="Width" Value="106"/><Setter Property="Height" Value="50"/>
+      <Setter Property="Cursor" Value="Hand"/><Setter Property="Margin" Value="0,0,4,0"/><Setter Property="Width" Value="108"/><Setter Property="Height" Value="52"/>
       <Setter Property="Foreground" Value="%Soft%"/><Setter Property="FontSize" Value="12"/>
       <Setter Property="Template"><Setter.Value>
         <ControlTemplate TargetType="RadioButton">
-          <Border x:Name="b" Background="Transparent" CornerRadius="12" BorderThickness="1" BorderBrush="Transparent"><ContentPresenter VerticalAlignment="Center"/></Border>
+          <Border x:Name="b" Margin="1" Background="Transparent" CornerRadius="12" BorderThickness="1" BorderBrush="Transparent"><ContentPresenter VerticalAlignment="Center"/></Border>
           <ControlTemplate.Triggers>
             <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="%Raised%"/></Trigger>
             <Trigger Property="IsChecked" Value="True"><Setter TargetName="b" Property="Background" Value="%AccentPick%"/><Setter Property="Foreground" Value="%AccentText%"/></Trigger>
@@ -304,7 +304,7 @@ function Show-Gui {
       </Border>
     </Grid>
 
-    <Border Grid.Row="2" HorizontalAlignment="Center" Margin="0,0,0,12" Padding="4,5" Background="%Card%" BorderBrush="%Line%" BorderThickness="1" CornerRadius="16"><StackPanel x:Name="Nav" Orientation="Horizontal"/></Border>
+    <Border Grid.Row="2" HorizontalAlignment="Center" Margin="0,0,0,12" Padding="4,4,0,4" Background="%Card%" BorderBrush="%Line%" BorderThickness="1" CornerRadius="16"><StackPanel x:Name="Nav" Orientation="Horizontal"/></Border>
 
     <Border x:Name="RunPanel" Grid.RowSpan="3" Background="#CC030605" Visibility="Collapsed">
       <Border MaxWidth="860" Margin="26,16" Padding="22,18,22,18" VerticalAlignment="Center" Background="%Card%" BorderBrush="%Frame%" BorderThickness="1" CornerRadius="16">
@@ -369,7 +369,7 @@ function Show-Gui {
     
     $categories = @(
         @{ T = 'Ігри та швидкодія'; S = 'Ігри'; Meter = $true; H = 'Ігри, живлення та фонові процеси'; I = 0xE7FC; K = 'GM_MODE', 'GM_HAGS', 'GM_WINDOW', 'GAMEDVR', 'GAMEBAR', 'MOUSEACCEL', 'ES_RESP', 'ES_MEMCOMP', 'FASTBOOT', 'HIBER', 'POWERPLAN', 'BG', 'EDGE', 'SERV', 'SERV_GEO', 'INDEX', 'FAST' },
-        @{ T = 'Система'; Meter = $true; H = 'Вигляд, Провідник, оновлення та захист'; I = 0xE771; K = 'VISUAL', 'VS_DARK', 'VS_GLASS', 'STARTCLEAN', 'UI_ADS', 'UI_WIDGETS', 'UI_COPILOT', 'UI_FINISH', 'CTX', 'TB_LEFT', 'TB_SEARCH', 'TB_VIEW', 'QL_ENDTASK', 'QL_NUMLOCK', 'SND_DUCK', 'XT_DELAY', 'XT_STICKY', 'XT_DRAG', 'XT_HOVER', 'EX_HIDDEN', 'EX_EXT', 'EX_THISPC', 'EX_GALLERY', 'FOLDERS', 'RECENT', 'NOUPDATE', 'DRV', 'MAINT', 'DV_BITLOCKER', 'DV_WPBT', 'DV_META', 'DV_LONGPATH', 'COREISO', 'APPS', 'AP_ARCHIVE', 'EDGEOFF', 'ONEDRIVE' },
+        @{ T = 'Система'; Meter = $true; H = 'Вигляд, Провідник, оновлення та захист'; I = 0xE771; K = 'VISUAL', 'VS_DARK', 'VS_GLASS', 'STARTCLEAN', 'UI_ADS', 'UI_WIDGETS', 'UI_COPILOT', 'UI_FINISH', 'CTX', 'TB_LEFT', 'TB_SEARCH', 'TB_VIEW', 'TB_TRAY', 'QL_ENDTASK', 'QL_NUMLOCK', 'SND_DUCK', 'XT_DELAY', 'XT_STICKY', 'XT_DRAG', 'XT_HOVER', 'EX_HIDDEN', 'EX_EXT', 'EX_THISPC', 'EX_GALLERY', 'FOLDERS', 'RECENT', 'NOUPDATE', 'DRV', 'MAINT', 'DV_BITLOCKER', 'DV_WPBT', 'DV_META', 'DV_LONGPATH', 'COREISO', 'APPS', 'AP_ARCHIVE', 'EDGEOFF', 'ONEDRIVE' },
         @{ T = 'Приватність'; Meter = $true; H = 'Телеметрія, реклама, ШІ та мережа'; I = 0xE72E; K = 'PR_ADID', 'PR_HISTORY', 'PR_TELEMETRY', 'PR_CEIP', 'PR_RECALL', 'PR_INK', 'PR_SPEECH', 'PR_SYNC', 'AI_CLICK', 'AI_NOTEPAD', 'AI_PAINT', 'AI_EDGE', 'AI_PAGE', 'AI_CORE', 'DF_SAMPLES', 'DF_CLOUD', 'BINGSEARCH', 'PHONE', 'HD_RDP', 'HD_ASSIST', 'HD_SMB1', 'HD_FIREWALL', 'DELIVERY', 'DNSFLUSH', 'NETTEST' },
         @{ T = 'Інструменти'; Tabs = 'maint'; H = 'Очищення, диски, ремонт і нова Windows'; I = 0xE90F; K = 'TRIM', 'RSTORAGE', 'FS', 'ES_MPO', 'DV_BSOD', 'SYSREPAIR', 'PCREPORT' },
         @{ T = 'Програми'; H = 'Встановлення, видалення та автозавантаження програм'; I = 0xE896; K = @(); Page = 'apps' },
@@ -418,7 +418,7 @@ function Show-Gui {
         @{ T = 'Фонові процеси та служби'; J = 'Фонові процеси'; K = 'BG', 'EDGE', 'SERV', 'SERV_GEO', 'INDEX' },
         @{ T = 'Відгук системи'; J = 'Відгук'; K = 'FAST' },
         @{ T = 'Зовнішній вигляд і Пуск'; J = 'Вигляд'; K = 'VISUAL', 'VS_DARK', 'VS_GLASS', 'STARTCLEAN', 'UI_ADS', 'UI_WIDGETS', 'UI_COPILOT', 'UI_FINISH', 'CTX' },
-        @{ T = 'Панель завдань'; K = 'TB_LEFT', 'TB_SEARCH', 'TB_VIEW' },
+        @{ T = 'Панель завдань'; K = 'TB_LEFT', 'TB_SEARCH', 'TB_VIEW', 'TB_TRAY' },
         @{ T = 'Провідник'; K = 'EX_HIDDEN', 'EX_EXT', 'EX_THISPC', 'EX_GALLERY', 'FOLDERS', 'RECENT' },
         @{ T = 'Щоденні зручності'; J = 'Зручності'; K = 'QL_ENDTASK', 'QL_NUMLOCK', 'SND_DUCK', 'XT_DELAY', 'XT_STICKY', 'XT_DRAG', 'XT_HOVER' },
         @{ T = 'Оновлення та драйвери'; J = 'Оновлення'; K = 'NOUPDATE', 'DRV', 'MAINT' },
@@ -584,6 +584,7 @@ function Show-Gui {
         SND_DUCK     = 'Гучність музики та ігор не зменшуватиметься під час дзвінків.'
         UI_FINISH    = 'Windows більше не пропонуватиме завершити налаштування пристрою.'
         AP_ARCHIVE   = 'Windows не прибиратиме файли програм, які давно не запускали.'
+        TB_TRAY      = 'Усі значки програм будуть видні біля годинника, без натискання стрілки.'
         EX_GALLERY   = 'У Провіднику зникне пункт «Галерея». Самі фото лишаться на місці.'
         DV_BSOD      = 'На екрані збою Windows буде більше технічних відомостей про помилку.'
     }
@@ -676,7 +677,7 @@ function Show-Gui {
         $navs += @{ Button = $rb; Count = $count; Badge = $badge; Cat = $cat }
         $face = New-Object Windows.Controls.Grid; [void]$face.Children.Add($icon)
         $rb.Content = $face
-        if ($cat.Page -eq 'settings') { $icon.Foreground = Get-Ink $Theme.Accent; $rb.Width = 38; $rb.Height = 36; $rb.Margin = '0'; $rb.ToolTip = $cat.T; $ui.GearHost.Content = $rb; continue }
+        if ($cat.Page -eq 'settings') { $icon.Foreground = Get-Ink $Theme.Accent; $rb.Width = 40; $rb.Height = 40; $rb.Margin = '0'; $rb.ToolTip = $cat.T; $ui.GearHost.Content = $rb; continue }
         $name = New-Text $cat.S '' 12; $name.HorizontalAlignment = 'Center'; $name.Margin = '0,23,0,0'; $name.TextWrapping = 'NoWrap'
         [void]$face.Children.Add($name); [void]$face.Children.Add($badge)
         [void]$ui.Nav.Children.Add($rb)
@@ -2261,6 +2262,10 @@ function Show-Gui {
                     $stepKey, $state, $part, $about = $Matches[1], $Matches[2], [int]$Matches[3], $Matches[4]
                     & $setStep $stepKey $state $part $about
                     if ($state -eq 'run' -and $runState.StepTotal) { & $showDial $part; if ($about) { $ui.RunStatus.Text = $about } }
+                } elseif ($line -match '^##W\|(\d+)\|(.*)$') {
+                    # завантаження поза кроками «Після інсталяції»
+                    $ui.RunStatus.Text = $Matches[2]
+                    if ($runState.StepTotal) { & $showDial ([int]$Matches[1]) }
                 } elseif ($line -match '^##R\|([A-Za-z0-9+/=]+)$') {
                     # окремий крок: у PowerShell 5.1 ConvertFrom-Json віддає масив одним об'єктом
                     $parsed = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Matches[1])) | ConvertFrom-Json
@@ -2449,6 +2454,9 @@ function Show-Gui {
                 elseif ($job.Action -eq 'clean') { & $startEmbedded @{ Action = 'clean'; Clean = [string[]]@($again) } }
                 elseif ($job.Action -in 'updateall', 'edgeback') { & $startEmbedded @{ Action = $job.Action } }
                 else { & $startEmbedded @{ Action = $job.Action; Install = $again } }
+            }
+            elseif ($job.Action -in 'apply', 'undo', 'revert' -and @($runState.Summary | Where-Object { $_.State -in 'ok', 'back' -and $_.Id -in $ExplorerItems }).Count) {
+                if ((Show-Msg "Частину змін буде видно лише після перезапуску Провідника.`n`nПанель завдань зникне на кілька секунд, а відкриті вікна папок закриються. Інші програми працюватимуть далі. Перезапустити зараз?" 'Перезапуск Провідника' 'Choice:Перезапустити!Пізніше' 'Question') -eq 'Перезапустити') { Restart-Explorer }
             }
         } else { & $openRun }
         } catch { & $appendConsole "Внутрішня помилка вікна: $($_.Exception.Message)" 'error' }

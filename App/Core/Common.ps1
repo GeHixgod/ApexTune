@@ -19,6 +19,8 @@ $script:WinLabel = "$($cv.DisplayVersion) (build $($cv.CurrentBuildNumber).$($cv
 #  Допоміжні функції
 # ---------------------------------------------------------------------
 function Log([string]$Msg, [string]$Color = 'Gray') {
+    # текст помилки Windows буває на кілька рядків, а рядок журналу один
+    $Msg = $Msg -replace '\s*[\r\n]+\s*', ' '
     if ($script:Ctl) {
         $kind = switch -Regex ($Color) {
             'Green' { 'success'; break }

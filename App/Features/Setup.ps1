@@ -213,7 +213,8 @@ function Send-SetupState([string]$Key, [string]$State, [int]$Percent = 0, [strin
     [Console]::Out.WriteLine("##S|$Key|$State|$Percent|$(($Text -replace '\s+', ' ').Trim())"); [Console]::Out.Flush()
 }
 function Send-SetupProgress([string]$Text, [double]$Part = 0) {
-    if (-not $script:SetupKey) { return }
+    # поза «Після інсталяції» (winget, Arke, Edge) хід показує рядок під назвою кроку
+    if (-not $script:SetupKey) { if ($script:Ctl) { [Console]::Out.WriteLine("##W|$([Math]::Min(99, [int](100 * $Part)))|$Text"); [Console]::Out.Flush() }; return }
     $all = [Math]::Max(1, [int]$script:SubTotal)
     Send-SetupState $script:SetupKey 'run' ([Math]::Min(99, [int][Math]::Floor(100 * ([int]$script:SubDone + $Part) / $all))) $Text
 }
@@ -251,22 +252,6 @@ function Start-Installer([string]$Path, [string[]]$Params = @()) {
 # Завантаження інсталяторів лише з офіційних серверів Microsoft.
 $script:SetupDownloadDir = Join-Path $SetupDir 'Downloads'
 
-function Resolve-MicrosoftDownloadUrl([string]$DownloadId, [string]$FileName) {
-    try {
-        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-        foreach ($pageUrl in @("https://www.microsoft.com/en-us/download/confirmation.aspx?id=$DownloadId", "https://www.microsoft.com/en-us/download/details.aspx?id=$DownloadId")) {
-            $page = Invoke-WebRequest -Uri $pageUrl -UseBasicParsing -ErrorAction Stop
-            $content = ([System.Net.WebUtility]::HtmlDecode($page.Content) -replace '\\/', '/')
-            $matches = [regex]::Matches($content, '(?i)https?://download\.microsoft\.com/[^"''\s<>]+')
-            foreach ($m in $matches) {
-                $candidate = $m.Value.TrimEnd(')', ',', ';')
-                if ($candidate -match [regex]::Escape($FileName)) { return $candidate }
-            }
-        }
-    } catch { Log "    Не вдалося отримати пряме посилання з Microsoft Download Center: $($_.Exception.Message)" 'DarkYellow' }
-    return $null
-}
-
 # Завантаження з видимим ходом: спершу BITS, а якщо він недоступний, звичайний запит
 function Receive-SetupFile([string]$Url, [string]$Path, [string]$Name) {
     $say = {
@@ -295,20 +280,37 @@ function Receive-SetupFile([string]$Url, [string]$Path, [string]$Name) {
         if (& $stopped) { throw 'Скасовано.' }
         Log '    BITS недоступний, використовую WebRequest...' 'DarkGray'
     } finally { if ($job) { try { Get-BitsTransfer -JobId $job.JobId -ErrorAction Stop | Remove-BitsTransfer -ErrorAction Stop } catch { } } }
+    $null = Receive-WebFile $Url $Path { param($Got, $All) if (& $stopped) { throw 'Скасовано.' }; & $say $Got $All }
+}
+
+# Звичайний запит. $OnData отримує, скільки байтів уже є і скільки всього.
+# $From і $To: лише частина файлу. Повертає адресу після переходів і повний розмір файлу на сервері
+function Receive-WebFile([string]$Url, [string]$Path, [scriptblock]$OnData = $null, [long]$From = -1, [long]$To = -1) {
     $ask = [Net.WebRequest]::Create($Url); $ask.Timeout = 30000
-    if ($ask -is [Net.HttpWebRequest]) { $ask.UserAgent = 'ApexTune'; $ask.ReadWriteTimeout = 60000 }
-    $answer = $ask.GetResponse(); $from = $null; $to = $null
+    if ($ask -is [Net.HttpWebRequest]) {
+        $ask.UserAgent = 'ApexTune'; $ask.ReadWriteTimeout = 60000
+        if ($From -ge 0) { $ask.AddRange($From, $To) }
+    }
+    $answer = $ask.GetResponse(); $in = $null; $out = $null
     try {
-        $from = $answer.GetResponseStream(); $to = [IO.File]::Create($Path)
+        $whole = [long]$answer.ContentLength
+        if ($From -ge 0) {
+            if ([int]$answer.StatusCode -ne 206 -or [string]$answer.Headers['Content-Range'] -notmatch '/(\d+)$') { throw 'Сервер не віддає файл частинами.' }
+            $whole = [long]$Matches[1]
+        }
+        $in = $answer.GetResponseStream(); $out = [IO.File]::Create($Path)
         $buffer = New-Object byte[] 262144; [long]$got = 0; $shown = [Diagnostics.Stopwatch]::StartNew()
-        while (($n = $from.Read($buffer, 0, $buffer.Length)) -gt 0) {
-            $to.Write($buffer, 0, $n); $got += $n
-            if ($shown.ElapsedMilliseconds -lt 500) { continue }
-            if (& $stopped) { throw 'Скасовано.' }
-            & $say $got ([long]$answer.ContentLength); $shown.Restart()
+        while (($n = $in.Read($buffer, 0, $buffer.Length)) -gt 0) {
+            $out.Write($buffer, 0, $n); $got += $n
+            if (-not $OnData -or $shown.ElapsedMilliseconds -lt 500) { continue }
+            & $OnData $got ([long]$answer.ContentLength); $shown.Restart()
         }
         if ($answer.ContentLength -gt 0 -and $got -ne $answer.ContentLength) { throw 'Завантажений файл порожній або неповний.' }
-    } finally { foreach ($x in $to, $from, $answer) { if ($x) { $x.Dispose() } } }
+        return @{ Url = $answer.ResponseUri.AbsoluteUri; Size = $whole }
+    } catch {
+        # решту файлу не дочитуємо
+        $ask.Abort(); throw
+    } finally { foreach ($x in $out, $in, $answer) { if ($x) { $x.Dispose() } } }
 }
 
 function Get-OfficialSetupFile([string]$Name, [string]$Url, [long]$MinBytes = 100KB) {
@@ -316,8 +318,6 @@ function Get-OfficialSetupFile([string]$Name, [string]$Url, [long]$MinBytes = 10
         New-Item -ItemType Directory -Path $script:SetupDownloadDir -Force | Out-Null
     }
     $target = Join-Path $script:SetupDownloadDir $Name
-    if ($Url -match '^MDC:(\d+):(.+)$') { $Url = Resolve-MicrosoftDownloadUrl $Matches[1] $Matches[2] }
-    if (-not $Url) { Log "    Не вдалося отримати офіційне посилання для $Name." 'Red'; return $null }
     if (Test-Path -LiteralPath $target) {
         $sig = Get-AuthenticodeSignature -LiteralPath $target
         if ((Get-Item -LiteralPath $target).Length -ge $MinBytes -and $sig.Status -eq 'Valid' -and $sig.SignerCertificate.Subject -match 'Microsoft') {
@@ -439,8 +439,8 @@ function Install-VisualCRuntimes($LocalFiles) {
     # Локальні пакети з Setup\6_VCRedist мають пріоритет над мережевими.
     $local = @($LocalFiles)
     $map = @(
-        @{ Year='2005'; Arch='x86'; Pattern='*2005*x86*.exe'; Url=$null; Args=@('/Q') },
-        @{ Year='2005'; Arch='x64'; Pattern='*2005*x64*.exe'; Url=$null; Args=@('/Q') },
+        @{ Year='2005'; Arch='x86'; Pattern='*2005*x86*.exe'; Url='https://download.microsoft.com/download/8/B/4/8B42259F-5D70-43F4-AC2E-4B208FD8D66A/vcredist_x86.EXE'; Args=@('/Q') },
+        @{ Year='2005'; Arch='x64'; Pattern='*2005*x64*.exe'; Url='https://download.microsoft.com/download/8/B/4/8B42259F-5D70-43F4-AC2E-4B208FD8D66A/vcredist_x64.EXE'; Args=@('/Q') },
         @{ Year='2008'; Arch='x86'; Pattern='*2008*x86*.exe'; Url='https://download.microsoft.com/download/5/D/8/5D8C65CB-C849-4025-8E95-C3966CAFD8AE/vcredist_x86.exe'; Args=@('/q') },
         @{ Year='2008'; Arch='x64'; Pattern='*2008*x64*.exe'; Url='https://download.microsoft.com/download/5/D/8/5D8C65CB-C849-4025-8E95-C3966CAFD8AE/vcredist_x64.exe'; Args=@('/q') },
         @{ Year='2010'; Arch='x86'; Pattern='*2010*x86*.exe'; Url='https://download.microsoft.com/download/1/6/5/165255E7-1014-4D0A-B094-B6A430A6BFFC/vcredist_x86.exe'; Args=@('/q','/norestart') },
@@ -457,17 +457,6 @@ function Install-VisualCRuntimes($LocalFiles) {
         $script:SubDone++
         if ($script:Ctl -and (Test-Path -LiteralPath "$($script:Ctl).cancel")) { return }
         Send-SetupProgress "Visual C++ $($item.Year) $($item.Arch)"
-        if ($item.Year -eq '2005') {
-            $candidate = @($local | Where-Object { $_.FullName -match '2005' -and $_.Name -match $item.Arch }) | Select-Object -First 1
-            if (Test-VCRuntimeInstalled '2005' $item.Arch) { Log "    Visual C++ 2005 $($item.Arch) вже встановлено — пропускаю." 'DarkGray' }
-            elseif ($candidate) { Start-Installer $candidate.FullName $item.Args }
-            else {
-                $file2005 = if ($item.Arch -eq 'x64') { 'vcredist_x64.exe' } else { 'vcredist_x86.exe' }
-                $url2005 = Get-OfficialSetupFile "VC_2005_$($item.Arch).exe" "MDC:26347:$file2005" 150KB
-                if ($url2005) { Start-Installer $url2005 $item.Args }
-            }
-            continue
-        }
         $candidate = @($local | Where-Object { $_.FullName -match [regex]::Escape($item.Year.Replace('+','')) -and $_.Name -match $item.Arch } | Select-Object -First 1)
         if ($candidate.Count) {
             if (Test-VCRuntimeInstalled $item.Year $item.Arch) { Log "    Visual C++ $($item.Year) $($item.Arch) вже встановлено — пропускаю." 'DarkGray' }

@@ -104,6 +104,9 @@ $PartWayItems = @{ PR_INK = 'Збір знову ввімкнеться, але 
 # Діє лише після перезавантаження, навіть коли значення вже записано
 $RebootItems = 'COREISO', 'GM_HAGS', 'DV_WPBT', 'HD_SMB1', 'PR_RECALL', 'ES_MPO', 'ES_RESP', 'QL_NUMLOCK', 'FS', 'DV_LONGPATH', 'DV_BSOD'
 
+# Провідник читає ці налаштування лише під час свого запуску
+$ExplorerItems = 'CTX', 'EX_HIDDEN', 'EX_EXT', 'EX_GALLERY', 'FOLDERS', 'RECENT'
+
 # Разові дії: змінювати у Windows їм нічого, тож і стану «застосовано» в них немає
 $OneShot = 'DNSFLUSH', 'NETTEST', 'TRIM', 'SYSREPAIR', 'PCREPORT'
 # Новий стан Windows може показати лише після перезавантаження
@@ -207,11 +210,17 @@ function Get-RevertableKeys {
     @(foreach ($run in @(Get-UndoRuns)) { foreach ($r in $run.Rows) { if ($r.Key -and (Test-UndoRow $run $r)) { $r.Key } } }) | Select-Object -Unique
 }
 
+# Значок у треї: коли IsPromoted видалено, Провідник одразу сам записує 0. Для нього це те саме: значок сховано
+function ConvertTo-UndoMark($Data, [string]$Text) {
+    if ($Text -eq '0' -and $Data.Type -eq 'reg' -and $Data.Name -eq 'IsPromoted') { return '<absent>' }
+    return $Text
+}
+
 # Поточний стан у тому самому вигляді, що й Old і New. '<unknown>': прочитати не вдалося, '<gone>': цього вже немає у Windows
 function Get-UndoNow($Data) {
     try {
         switch ($Data.Type) {
-            'reg'     { return (Read-RegText $Data.Target $Data.Name).Text }
+            'reg'     { return (ConvertTo-UndoMark $Data (Read-RegText $Data.Target $Data.Name).Text) }
             'regkey'  { return $(if (Test-Path -LiteralPath $Data.Target) { '<present>' } else { '<absent>' }) }
             'fileval' { return Read-RegMark $Data.Target $Data.Name }
             'filekey' { $k = Open-RegKey $Data.Target; if ($k) { $k.Close(); return '<present>' }; return '<absent>' }
@@ -246,7 +255,7 @@ function Get-UndoNow($Data) {
 
 # У журналах старих версій для завдань і дій попереднє значення не записане
 function Get-UndoOld($Data) {
-    if ($Data.Old -ne '') { return $Data.Old }
+    if ($Data.Old -ne '') { return (ConvertTo-UndoMark $Data $Data.Old) }
     switch ("$($Data.Type)|$($Data.Target)") {
         { $_ -like 'regkey|*' } { return '<absent>' }
         { $_ -like 'task|*' }   { return 'Enabled' }
