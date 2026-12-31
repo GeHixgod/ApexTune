@@ -31,7 +31,7 @@ function Test-Laptop {
 $SetupDir = Join-Path $Root 'Setup'
 
 $SetupSteps = @(
-    @{ K='REG';     Dir='1_Reg';     Ext='*.reg';                  T='1. Свої .reg-твіки';            D='Спершу показує, що кожен .reg із папки додасть, змінить і видалить, а потім питає про імпорт. Відкату для них немає.' },
+    @{ K='REG';     Dir='1_Reg';     Ext='*.reg';                  T='1. Свої .reg-твіки';            D='Спершу показує, що кожен .reg із папки додасть, змінить і видалить, а потім питає про імпорт. Повернути, як було, можна в «Історії змін».' },
     @{ K='LAN';     Dir='2_LAN';     Ext='*.inf','*.exe','*.msi';  T='2. Драйвер мережі';             D='Папка з .inf встановлюється через pnputil, інсталятор .exe або .msi запускається як є. Працює без інтернету.' },
     @{ K='CHIPSET'; Dir='3_Chipset'; Ext='*.exe','*.msi';          T='3. Драйвери чипсета';           D='Визначає процесор (AMD чи Intel). Запускає інсталятор з папки, інакше відкриває сайт виробника.' },
     @{ K='GPU';     Dir='4_GPU';     Ext='*.exe';                  T='4. Драйвер відеокарти';         D='Визначає відеокарту (NVIDIA, AMD, Intel). Запускає відповідний файл з папки, інакше відкриває сайт.' },
@@ -176,6 +176,7 @@ function Request-GpuVendor {
     [Console]::Out.WriteLine("##Q|GPU|$requestId"); [Console]::Out.Flush()
     while (-not (Test-Path -LiteralPath $responsePath)) {
         if (Test-Path -LiteralPath "$($script:Ctl).cancel") { return $null }
+        if (-not (Test-GuiAlive)) { return $null }
         Start-Sleep -Milliseconds 200
     }
     $vendor = (Get-Content -LiteralPath $responsePath -Raw -ErrorAction SilentlyContinue).Trim()
@@ -488,14 +489,24 @@ function Invoke-SetupStep($Step) {
             Send-SetupProgress 'Чекаю на вашу відповідь'
             # головне вікно покаже, що кожен файл додасть, змінить і видалить
             if ((Show-Msg (@($files | ForEach-Object { $_.FullName }) -join "`n") 'ApexTune' 'Reg' 'Question') -ne 'Yes') { Log '    Імпорт пропущено.' 'DarkGray'; $script:StepSkipped = 'Імпорт пропущено'; return }
-            $failed = 0; $script:SubTotal = $files.Count; $script:SubDone = -1
+            $failed = 0; $saved = 0; $script:SubTotal = $files.Count; $script:SubDone = -1
+            $backup = Join-Path $BackupRoot "Backup_$(Get-Date -Format 'yyyyMMdd_HHmmss')"; $null = New-Item -ItemType Directory -Path $backup -Force
+            $script:UndoPath = Join-Path $backup 'undo.csv'; $script:RegLost = @(); $script:RunFirst = @($script:Results | Where-Object { $_ }).Count
+            Save-UndoRun $backup $false
             foreach ($f in $files) {
                 $script:SubDone++; Send-SetupProgress "Імпортую $($f.Name)"
+                # журнал відкату пишемо до імпорту: якщо роботу обірвуть, буде що повертати
+                try { $saved += (Save-RegUndo $f.FullName "REG:$($f.Name)").Rows.Count; Save-UndoRun $backup $false } catch {
+                    Log "    Не вдалося підготувати відкат для $($f.Name): $($_.Exception.GetBaseException().Message)"
+                    if ((Show-Msg "Не вдалося записати, що саме змінить $($f.Name), тому повернути його через «Історію змін» не вийде.`n`n$($_.Exception.GetBaseException().Message)`n`nІмпортувати цей файл усе одно?" 'ApexTune' 'YesNo' 'Warning') -ne 'Yes') { Log "    Пропущено: $($f.Name)" 'DarkYellow'; continue }
+                }
                 reg.exe import "$($f.FullName)"
                 if ($LASTEXITCODE -ne 0) { $failed++; Log "    Помилка імпорту: $($f.Name)" 'Red' }
             }
+            Save-UndoRun $backup $true; $script:UndoPath = $null
+            if ($saved) { Log '    Повернути, як було, можна в «Налаштування» → «Історія змін».' }
             if ($failed -eq 0) {
-                $msg = "Реєстр імпортовано. Тепер можна вмикати інтернет.`n`nЯкщо мережа не з'являється, виконайте крок 2 (драйвер мережі)."
+                $msg = "Реєстр імпортовано. Тепер можна вмикати інтернет.$(if ($saved) { ' Повернути, як було, можна в «Історії змін».' })`n`nЯкщо мережа не з'являється, виконайте крок 2 (драйвер мережі)."
                 Log '    Тепер можна вмикати інтернет.' 'Green'
                 (Show-Msg ($msg) ('ApexTune') ('OK') ('Information')) | Out-Null
             }

@@ -2,7 +2,25 @@
 $script:AppList = @(Import-Csv -LiteralPath (Join-Path $Root 'App\Catalog\apps.csv') -Encoding UTF8)
 foreach ($app in $script:AppList) { $app.Group = Get-Phrase $app.Group; $app.Description = Get-Phrase $app.Description }
 
-# Значок 28x28; поки картинки немає, видно першу літеру
+# Чи зіллється значок із темною карткою: понад 70 % видимих точок майже чорні. Вистачає кількох сотень точок
+function Test-DarkIcon($Source) {
+    try {
+        $img = New-Object Windows.Media.Imaging.FormatConvertedBitmap($Source, [Windows.Media.PixelFormats]::Bgra32, $null, 0)
+        $w = $img.PixelWidth; $all = $w * $img.PixelHeight
+        $raw = New-Object byte[] ($all * 4); $img.CopyPixels($raw, $w * 4, 0)
+        $step = [Math]::Max(1, [int][Math]::Floor($all / 600)); if ($step % 2 -eq 0) { $step++ }
+        $seen = 0; $dark = 0
+        for ($i = 0; $i -lt $all; $i += $step) {
+            $n = $i * 4
+            if ($raw[$n + 3] -lt 60) { continue }
+            $seen++
+            if (0.11 * $raw[$n] + 0.59 * $raw[$n + 1] + 0.3 * $raw[$n + 2] -lt 60) { $dark++ }
+        }
+        return $seen -gt 0 -and $dark -ge 0.7 * $seen
+    } catch { return $false }
+}
+
+# Значок 28x28; поки картинки немає, видно першу літеру. Темний значок лежить на світлій підкладці
 function New-IconTile([string]$Name, $Source) {
     $grid = New-Object Windows.Controls.Grid
     $grid.Width = 28; $grid.Height = 28; $grid.Margin = '0,0,10,0'
@@ -13,9 +31,17 @@ function New-IconTile([string]$Name, $Source) {
     if ($Source) {
         $img = New-Object Windows.Controls.Image
         $img.Source = $Source
-        [void]$grid.Children.Add($img)
         if ($Source.IsDownloading) { $Source.add_DownloadCompleted({ $letter.Visibility = 'Hidden' }.GetNewClosure()) }
-        elseif ($Source.Width -gt 1) { $letter.Visibility = 'Hidden' }
+        elseif ($Source.Width -gt 1) {
+            $letter.Visibility = 'Hidden'
+            if (Test-DarkIcon $Source) {
+                $plate = New-Object Windows.Controls.Border
+                $plate.CornerRadius = 6; $plate.Background = (New-Object Windows.Media.BrushConverter).ConvertFromString($Theme.Text)
+                $img.Margin = 3
+                [void]$grid.Children.Add($plate)
+            }
+        }
+        [void]$grid.Children.Add($img)
     }
     return $grid
 }

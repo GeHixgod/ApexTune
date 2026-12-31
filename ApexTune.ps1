@@ -1,6 +1,6 @@
 ﻿#Requires -Version 5.1
 # =====================================================================
-#  ApexTune 2026.12.15 - збалансована оптимізація Windows 11
+#  ApexTune 2026.12.17 - збалансована оптимізація Windows 11
 #  Одноразові інструменти обслуговування запускаються лише вручну та можуть не мати відкату.
 #  Графічне вікно: позначте потрібні твіки та натисніть «Застосувати» або «Історію змін»
 #
@@ -49,7 +49,7 @@ if (-not $JobFile) {
     }
 }
 
-$AppVersion = '2026.12.15'
+$AppVersion = '2026.12.17'
 $script:AutoResumeSetup = [bool]$AutoResume
 if ($AutoResume) {
     try { Unregister-ScheduledTask -TaskName 'ApexTune-ContinueSetup' -Confirm:$false -ErrorAction SilentlyContinue } catch {}
@@ -79,6 +79,10 @@ $appFiles = @(
     'App\Features\Undo.ps1'
     'App\Features\Details.ps1'
     'App\Features\RegPreview.ps1'
+    'App\Features\RegUndo.ps1'
+    'App\Features\Jobs.ps1'
+    'App\Features\PcNotes.ps1'
+    'App\Features\Compare.ps1'
     'App\Features\Setup.ps1'
     'App\Features\Edge.ps1'
     'App\Features\WindowsAI.ps1'
@@ -99,12 +103,13 @@ $appFiles = @(
     'App\UI\Dialog.ps1'
     'App\UI\ApplyDialogs.ps1'
     'App\UI\UndoDialog.ps1'
+    'App\UI\CompareDialog.ps1'
     'App\UI\HelpPage.ps1'
     'App\UI\Gui.ps1'
     'App\UI\Progress.ps1'
 )
 # прихований процес вікон не показує: їхній код йому не потрібен, а читається він найдовше
-if ($JobFile) { $appFiles = @($appFiles | Where-Object { $_ -notmatch '\\(Gui|HelpPage|ApplyDialogs|UndoDialog)\.ps1$' }) }
+if ($JobFile) { $appFiles = @($appFiles | Where-Object { $_ -notmatch '\\(Gui|HelpPage|ApplyDialogs|UndoDialog|CompareDialog)\.ps1$' }) }
 
 # Усі операції запускаються з головного вікна. Після зміни мови код завантажується ще раз і вікно відкривається знову.
 $script:Carry = $null

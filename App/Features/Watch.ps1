@@ -49,6 +49,7 @@ function Test-RestartPending {
 
 # Що варто знати до застосування. Нічого не забороняє, лише попереджає
 function Get-ApplyAlerts {
+    if (Test-ManagedPc) { 'Цим ПК керує робота або навчальний заклад. Їхні правила можуть повернути частину налаштувань.' }
     if (Test-RestartPending) { 'Windows чекає на перезавантаження, щоб завершити оновлення або встановлення. Краще спершу перезавантажити ПК, а потім застосовувати.' }
     try {
         $free = (New-Object IO.DriveInfo $env:SystemDrive).AvailableFreeSpace

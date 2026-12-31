@@ -522,7 +522,7 @@ function Show-Gui {
     $planNotes = @{
         ES_RESP    = 'Під великим навантаженням може перериватися звук.'
         ES_MEMCOMP = 'Якщо відкрито багато програм, пам''ять заповниться швидше.'
-        GAMEBAR    = 'Не відкриватиметься Xbox Game Bar кнопкою контролера. На Ryzen X3D із двома чиплетами ігри можуть працювати повільніше.'
+        GAMEBAR    = 'Не відкриватиметься Xbox Game Bar кнопкою контролера.'
         POWERPLAN  = 'ПК сильніше грітиметься та споживатиме більше енергії.'
         EDGE       = 'Edge запускатиметься трохи повільніше, а закритий Edge не надсилатиме сповіщень від сайтів.'
         FAST       = 'Під час вимкнення ПК програми матимуть лише 2 секунди: збережіть роботу заздалегідь.'
@@ -588,6 +588,8 @@ function Show-Gui {
         DV_BSOD      = 'На екрані збою Windows буде більше технічних відомостей про помилку.'
     }
     $useless = Get-UselessTweaks
+    # попередження саме для цього ПК
+    $pcNotes = Get-PcNotes
     # разові дії не бувають «застосованими», тому в лічильники не входять
     $oneOff = $OneShot; $unsure = @{}; $stateMarks = @{}
     $noteBlocks = @{}; $picker = @{}; $markOf = @{}
@@ -1231,12 +1233,27 @@ function Show-Gui {
         @{ K = 'clean';   T = 'Звільнити місце';        I = 0xE74D; D = 'Тимчасові файли, кеш і Кошик'; P = 'Інструменти'; V = 'clean' },
         @{ K = 'disk';    T = 'Диски';                  I = 0xEDA2; D = 'Стан дисків і найбільші папки'; P = 'Інструменти'; V = 'disks' },
         @{ K = 'startup'; T = 'Автозавантаження';       I = 0xE7E8; D = 'Вимкнути зайве під час входу'; P = 'Програми'; V = 'startup' },
-        @{ K = 'setup';   T = 'Нова Windows';           I = 0xE7C1; D = 'Драйвери, DirectX і Visual C++'; P = 'Інструменти'; V = 'setup' }
+        @{ K = 'setup';   T = 'Нова Windows';           I = 0xE7C1; D = 'Драйвери, DirectX і Visual C++'; P = 'Інструменти'; V = 'setup' },
+        @{ K = 'compare'; T = 'Було / стало';           I = 0xE9D9; D = 'Запуск, пам''ять і процеси' }
     )) {
         $c = & $homeCard $t.I $t.T $t.D
         $tileText[$t.K] = $c.Text; $c.Button.ToolTip = $t.D; $c.Button.Tag = @{ P = $t.P; V = $t.V }
-        $c.Button.Add_Click({ & $goPage $this.Tag.P $this.Tag.V })
+        if ($t.P) { $c.Button.Add_Click({ & $goPage $this.Tag.P $this.Tag.V }) } else { $c.Button.Add_Click({ & $openCompare }) }
         [void]$ui.Tiles.Children.Add($c.Button)
+    }
+    # «Було / стало»: журнал запусків читаємо у фоні, решту міряємо, коли людина відкриває вікно
+    $script:Boots = @()
+    $showCompare = {
+        $c = Get-Comparison @(Get-UndoRuns) $script:Boots @{ Ram = 0; Procs = 0; Up = -1 }
+        $tileText['compare'].Text = if ($null -ne $c.BootWas -and $null -ne $c.BootNow) { "Запуск: $(Format-Seconds $c.BootWas) → $(Format-Seconds $c.BootNow)" } else { 'Запуск, пам''ять і процеси' }
+    }
+    $readBoots = { Start-Background $BootCheck @() { param($Result) $script:Boots = @($Result); & $showCompare } @() $null 30 }
+    $openCompare = {
+        if ($script:Loading) { return }
+        try { $c = Get-Comparison @(Get-UndoRuns) $script:Boots } catch { (Show-Msg "Не вдалося виміряти: $($_.Exception.GetBaseException().Message)" 'Було / стало' 'OK' 'Warning') | Out-Null; return }
+        if ((Show-Comparison $c ([bool]@((Get-RestartNeed @(Get-UndoRuns)).Keys).Count)) -ne 'reset') { return }
+        if ($c.Base -and (Show-Msg "Запам'ятати теперішній стан як «Було»?`n`nПопередні заміри зникнуть, а порівняння почнеться із цієї миті." 'Було / стало' 'YesNo' 'Question') -ne 'Yes') { return }
+        Save-Baseline -Manual; & $showCompare
     }
     # остання зміна та перезавантаження: дві картки сталої висоти, тому після перевірки нічого не зсувається
     $pulse = @{}
@@ -1276,7 +1293,7 @@ function Show-Gui {
     })
     $script:Changes = 0; $script:OnTweaks = $false; $load = @{ Index = -1 }
     # базовий набір: пункти, які радимо майже кожному. Чого перевірити не вдалося, того самі не позначаємо
-    $avoid = { param($k) $useless.ContainsKey($k) -or $unsure.ContainsKey($k) -or ($script:IsLaptop -and $laptopNotes.ContainsKey($k)) }
+    $avoid = { param($k) $useless.ContainsKey($k) -or $unsure.ContainsKey($k) -or $pcNotes.ContainsKey($k) -or ($script:IsLaptop -and $laptopNotes.ContainsKey($k)) }
     $baseKeys = { @($Items | Where-Object { $_.D -eq 1 -and $boxes.ContainsKey($_.K) -and -not (& $avoid $_.K) } | ForEach-Object { $_.K }) }
     $showOverview = {
         $lost = @($script:Lost).Count
@@ -1334,6 +1351,7 @@ function Show-Gui {
         @{ T = 'Журнали роботи'; D = 'Налаштування'; W = 'лог, що робила програма'; P = 'Налаштування'; Go = { $ui.HistoryBox.IsExpanded = $true; & $jumpTo $ui.HistoryBox } }
         @{ T = "Про комп'ютер"; D = 'Налаштування'; W = "процесор, відеокарта, пам'ять, версія Windows, характеристики"; P = 'Налаштування'; Go = { $ui.SystemBox.IsExpanded = $true; & $jumpTo $ui.SystemBox } }
         @{ T = 'Повідомити про помилку'; D = 'Налаштування'; W = 'звіт, GitHub, зворотний зв''язок'; P = 'Налаштування' }
+        @{ T = 'Було / стало'; D = 'Головна'; W = 'час запуску Windows, пам''ять, процеси, порівняння, результат, швидкість'; Go = { & $openCompare } }
         @{ T = 'Мова інтерфейсу'; D = 'Кнопка з глобусом угорі праворуч'; W = 'англійська, українська, language, English'; Go = { $ui.LangPopup.IsOpen = $true } }
     )
     $openPlace = {
@@ -1717,7 +1735,7 @@ function Show-Gui {
         $who = [string]$ForWhom[$Key]
         $infoRow.what.Text.Text = $what.Substring(0, 1).ToUpper() + $what.Substring(1)
         $infoRow.who.Text.Text = $who.Substring(0, 1).ToUpper() + $who.Substring(1)
-        $bad = @($breakNotes[$Key], $planNotes[$Key], $(if ($script:IsLaptop -and $laptopNotes[$Key]) { "Це ноутбук. $($laptopNotes[$Key])" }) | Where-Object { $_ })
+        $bad = @($(if ($pcNotes[$Key]) { "Саме для вашого ПК: $($pcNotes[$Key])" }), $breakNotes[$Key], $planNotes[$Key], $(if ($script:IsLaptop -and $laptopNotes[$Key]) { "Це ноутбук. $($laptopNotes[$Key])" }) | Where-Object { $_ })
         $infoRow.break.Name.Text = if ($bad.Count) { 'Що перестане працювати' } else { 'Побічні наслідки' }
         $infoRow.break.Text.Text = if ($bad.Count) { $bad -join ' ' } else { 'Відомих побічних наслідків немає.' }
         $infoRow.break.Text.Foreground = Get-Ink $(if ($bad.Count) { $Theme.Risk } else { $Theme.Soft })
@@ -1968,20 +1986,11 @@ function Show-Gui {
         $ui.RunStats.Text = $parts -join '  ·  '
         $ui.RunStats.Visibility = if ($parts.Count) { 'Visible' } else { 'Collapsed' }
     }
-    $startEmbedded = {
-        param($job)
-        if (-not $runState.Done) { return }
-        $file = Join-Path $env:TEMP ("ApexTune_live_{0}.xml" -f [guid]::NewGuid().ToString('N'))
+    # готує вікно виконання до завдання: нового або того, яке вже триває
+    $beginRun = {
+        param($job, [string]$file)
         $out = "$file.log"
-        $job.GuiPid = $PID
-        if ($job.Action -eq 'apply') {
-            $job.Picks = @{} + $script:Picks
-            # стан решти пунктів вікно вже знає: фоновий процес перечитає лише вибрані
-            $job.Known = @{}
-            foreach ($k in $applied.Keys) { $job.Known[$k] = if ($unsure.ContainsKey($k)) { 'unknown' } elseif ($applied[$k]) { 'on' } else { 'off' } }
-        }
-        $job | Export-Clixml -LiteralPath $file
-        $runState.File = $file; $runState.Output = $out; $runState.Position = 0; $runState.Rest = ''
+        $runState.File = $file; $runState.Output = $out; $runState.Position = 0; $runState.Rest = ''; $runState.Replay = $false
         $runState.Done = $false; $runState.Paused = $false; $runState.Action = [string]$job.Action
         $runState.Job = $job; $runState.Summary = $null; $runState.Uninstall = @(); $runState.StepWarn = 0; $runState.StepBad = 0; $runState.StepErrorsStart = 0; $runState.StepWarningsStart = 0
         $runState.Success = 0; $runState.Warning = 0; $runState.Errors = 0; $runState.Started = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss'); $runState.LogFile = $null
@@ -1991,11 +2000,54 @@ function Show-Gui {
         & $planRun $job
         if ($job.Action -eq 'setup') { foreach ($k in $job.Setup) { & $setStep $k 'wait' 0 '' } }
         $runState.Since = $runState.StepSince = $runState.LastWord = Get-Date; $runState.Stopping = $false; $ui.RunWait.Visibility = 'Hidden'; $runState.Log.Clear()
-        $ui.RunHead.Text = 'Зараз виконується'; $ui.RunStep.Text = 'Підготовка…'; $ui.RunStatus.Text = ''; $runState.StepName = ''; $ui.RunConsole.Document.Blocks.Clear(); & $appendConsole '> Запуск фонового процесу...' 'info'
+        $ui.RunHead.Text = 'Зараз виконується'; $ui.RunStep.Text = 'Підготовка…'; $ui.RunStatus.Text = ''; $runState.StepName = ''; $ui.RunConsole.Document.Blocks.Clear()
         $ui.RunPause.Content = 'Пауза'; $ui.RunPause.IsEnabled = $true
         $ui.RunCancel.IsEnabled = $true; $ui.RunCancel.Content = 'Зупинити'; $ui.RunCancel.Background = $brush.ConvertFromString($Theme.BadButton)
         $ui.RunPause.Visibility = $ui.RunHide.Visibility = $ui.RunMini.Visibility = 'Visible'
         & $lockUi $true; & $showDial 0; & $showWait; & $beat $true; & $openRun
+    }
+    # вікно впало, а робота триває: показуємо її далі. $true: таке завдання знайдено
+    $attachJob = {
+        if (-not $runState.Done) { return $false }
+        $live = Get-ActiveJob
+        if (-not $live) { return $false }
+        try { $job = Import-Clixml -LiteralPath $live.File } catch { return $false }
+        # з цієї миті процес знову має кому ставити запитання
+        try { [IO.File]::WriteAllText("$($live.File).gui", "$PID") } catch { }
+        if ($job.Action -in 'apply', 'revert') {
+            $bulk.On = $true
+            foreach ($k in $job.Sel) { if ($boxes[$k]) { $boxes[$k].IsChecked = $true } }
+            foreach ($k in $job.Revert) { if ($boxes[$k]) { $boxes[$k].IsChecked = $false } }
+            $bulk.On = $false; & $refresh
+        }
+        & $beginRun $job $live.File
+        $runState.Replay = $true; $runState.Since = $live.Started; $runState.Started = $live.Started.ToString('yyyy-MM-dd HH:mm:ss')
+        & $appendConsole '> Вікно відкрито знову. Робота тривала без нього, ось її хід.' 'info'
+        if (Test-Path -LiteralPath "$($live.File).pause") { $runState.Paused = $true; $runState.PausedAt = Get-Date; $ui.RunPause.Content = 'Продовжити' }
+        if (Test-Path -LiteralPath "$($live.File).cancel") { $runState.Stopping = $true; $ui.RunCancel.IsEnabled = $false; $ui.RunCancel.Content = 'Зупиняю…' }
+        $runState.Process = $live.Process; $null = try { $live.Process.Handle } catch { }
+        $runTimer.Start()
+        return $true
+    }
+    $startEmbedded = {
+        param($job)
+        if (-not $runState.Done) { return }
+        # друге завдання поверх першого не починаємо
+        if (& $attachJob) { (Show-Msg 'Попередня робота ще триває, тому нову не розпочато. Ось її хід: дочекайтеся завершення або зупиніть її.' 'ApexTune' 'OK' 'Warning') | Out-Null; return }
+        $file = Join-Path $env:TEMP ("ApexTune_live_{0}.xml" -f [guid]::NewGuid().ToString('N'))
+        $out = "$file.log"
+        $job.GuiPid = $PID
+        if ($job.Action -eq 'apply') {
+            $job.Picks = @{} + $script:Picks
+            # стан решти пунктів вікно вже знає: фоновий процес перечитає лише вибрані
+            $job.Known = @{}
+            foreach ($k in $applied.Keys) { $job.Known[$k] = if ($unsure.ContainsKey($k)) { 'unknown' } elseif ($applied[$k]) { 'on' } else { 'off' } }
+        }
+        # перше застосування: стан «Було» для порівняння
+        if ($job.Action -eq 'apply' -and (& $needPoint $job.Sel)) { Save-Baseline }
+        $job | Export-Clixml -LiteralPath $file
+        & $beginRun $job $file
+        & $appendConsole '> Запуск фонового процесу...' 'info'
         $args = "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $Root 'ApexTune.ps1')`" -JobFile `"$file`""
         try {
             $runState.Process = Start-Process powershell.exe -PassThru -WindowStyle Hidden -RedirectStandardOutput $out -RedirectStandardError "$file.err" -ArgumentList $args -ErrorAction Stop
@@ -2159,6 +2211,8 @@ function Show-Gui {
                     # запитання фонового процесу показуємо у вікні, яке належить головному
                     $responsePath = "$($runState.File).$($Matches[1]).response"
                     $askData = $Matches[2]; $answer = ''
+                    # запитання, поставлене попередньому вікну: процес уже вважає його відхиленим
+                    if ($runState.Replay) { Set-Content -LiteralPath $responsePath -Value '' -Encoding ASCII; continue }
                     $statusBefore = $ui.RunStatus.Text; $asked = Get-Date
                     try {
                         $ask = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($askData)) | ConvertFrom-Json
@@ -2172,6 +2226,7 @@ function Show-Gui {
                     Set-Content -LiteralPath "$responsePath.tmp" -Value $answer -Encoding ASCII
                     Move-Item -LiteralPath "$responsePath.tmp" -Destination $responsePath -Force
                 } elseif ($line -match '^##Q\|GPU\|([A-Za-z0-9_-]+)$') {
+                    if ($runState.Replay) { Set-Content -LiteralPath "$($runState.File).gpu.response" -Value '' -Encoding ASCII; continue }
                     $choice = Show-Msg 'Не вдалося визначити виробника відеокарти. Оберіть його:' 'Відеокарта' 'Choice:NVIDIA|AMD|Intel'
                     if ($choice -notin 'NVIDIA', 'AMD', 'Intel') { $choice = '' }
                     $responsePath = "$($runState.File).gpu.response"
@@ -2182,6 +2237,8 @@ function Show-Gui {
                     $ui.RunStep.Text = $name -replace '\s*\[[^\]]+\]\s*$', ''; $runState.StepName = $name
                     $row = & $rowOf $name; $took = ((Get-Date) - $runState.StepSince).TotalSeconds
                     $took = if ($took -lt 60) { '{0:0.0} с' -f $took } else { & $clock $took }
+                    # скільки тривали кроки без вікна, невідомо
+                    if ($runState.Replay) { $took = '' }
                     $runState.StepSince = Get-Date
                     if ($phase -eq 'RUN') {
                         $runState.StepErrorsStart = $runState.Errors
@@ -2196,7 +2253,7 @@ function Show-Gui {
                         & $appendConsole "! $name — завершено з попередженнями" 'warning'
                     } else {
                         $runState.Success++; & $setRow $row 'ok' $took
-                        & $appendConsole "✓ $name  ·  $took" 'success'
+                        & $appendConsole "✓ $name$(if ($took) { "  ·  $took" })" 'success'
                     }
                     # лічильник рахує завершені кроки, а не рядки журналу
                     & $showStats; & $showDial 0
@@ -2225,9 +2282,12 @@ function Show-Gui {
                 }
             }
         }
+        $runState.Replay = $false
         # інсталятор може довго мовчати: час на картці показує, що робота йде
         if ($runState.Action -eq 'setup') { foreach ($k in $stepRows.Keys) { if ($stepRows[$k].State -eq 'run') { & $showStep $k } } }
         if (-not $runState.Process -or -not $runState.Process.HasExited) { & $showWait; return }
+        # код завершення процесу, який запустило попереднє вікно, Windows може й не віддати
+        $exit = try { $runState.Process.ExitCode } catch { $null }
         & $showWait; $runTimer.Stop(); $err = Get-Content "$($runState.File).err" -Raw -ErrorAction SilentlyContinue; $runState.Done = $true
         # PowerShell пише в stderr і службові записи (прогрес, попередження) у форматі CLIXML: це не помилки
         if ($err -match '^\s*#< CLIXML') {
@@ -2238,7 +2298,7 @@ function Show-Gui {
             $null = New-Item -ItemType Directory -Path $historyDir -Force
             $latestLog = Get-ChildItem -Path $LogDir, $Root -Filter 'ApexTune_*.txt' -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
             if ($latestLog) { $runState.LogFile = $latestLog.FullName }
-            $meta = [ordered]@{ Started = $runState.Started; Finished = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss'); Action = $runState.Action; ExitCode = $runState.Process.ExitCode; Success = $runState.Success; Warnings = $runState.Warning; Errors = $runState.Errors; Result = if ($runState.Errors -gt 0) { 'Потребує перевірки' } else { 'Завершено' }; LogFile = $runState.LogFile }
+            $meta = [ordered]@{ Started = $runState.Started; Finished = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss'); Action = $runState.Action; ExitCode = $exit; Success = $runState.Success; Warnings = $runState.Warning; Errors = $runState.Errors; Result = if ($runState.Errors -gt 0) { 'Потребує перевірки' } else { 'Завершено' }; LogFile = $runState.LogFile }
             $meta | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $historyDir ("ApexTune_run_{0}.json" -f (Get-Date -Format 'yyyyMMdd_HHmmss_fff'))) -Encoding UTF8
         } catch { & $appendConsole "Не вдалося зберегти метадані історії: $($_.Exception.Message)" 'warning' }
         $realErr = $runState.Errors
@@ -2247,7 +2307,7 @@ function Show-Gui {
         if ($realErr -gt 0) { $ui.RunStatus.Text = 'Подробиці в консолі.'; & $appendConsole "ПОМИЛКИ: $realErr" 'error' }
         elseif ($err) { $ui.RunStatus.Text = 'Деякі зміни діють лише після перезавантаження.'; & $appendConsole ("Примітка з фонового процесу: " + $err.Trim()) 'warning' }
         else { $ui.RunStatus.Text = if ($runState.Action -eq 'edgeback') { '' } else { 'Деякі зміни діють лише після перезавантаження.' }; & $appendConsole '> Завершено.' 'success' }
-        if ($null -ne $runState.Process.ExitCode -and $runState.Process.ExitCode -ne 0 -and $realErr -eq 0 -and -not $err) { $ui.RunStatus.Text = "Процес завершився з кодом $($runState.Process.ExitCode)" }
+        if ($null -ne $exit -and $exit -ne 0 -and $realErr -eq 0 -and -not $err) { $ui.RunStatus.Text = "Процес завершився з кодом $exit" }
         $ui.RunStep.Text = if ($realErr -gt 0) { 'Завершено з помилками' } else { 'Готово' }
         if ($runState.Action -in 'clean', 'winsxs' -and -not $realErr) { $ui.RunStatus.Text = '' }
         if ($cancelled) {
@@ -2295,8 +2355,11 @@ function Show-Gui {
             # ці компоненти Windows остаточно вимкне перезавантаження, а старий стан лежить у кеші
             $boot = @($runState.Summary | Where-Object { $_.State -eq 'boot' } | ForEach-Object { $_.Id })
             if ($script:FeatureStateCache) { if ('HD_SMB1' -in $boot) { $script:FeatureStateCache['SMB1Protocol'] = 'DisablePending' }; if ('PR_RECALL' -in $boot) { $script:FeatureStateCache['Recall'] = 'DisablePending' } }
+            # «ok»: фоновий процес щойно перечитав пункт і побачив зміну. Удруге не питаємо, щоб вікно не завмирало
+            $sure = @($runState.Summary | Where-Object { $_.State -eq 'ok' -and $_.Id -notin $OneShot -and $_.Id -ne 'APPS' -and -not $Choices.Contains([string]$_.Id) } | ForEach-Object { [string]$_.Id })
             foreach ($k in $boxes.Keys) {
                 if (-not $boxes[$k].IsChecked -or $applied[$k]) { continue }
+                if ($k -in $sure -and -not $useless.ContainsKey($k)) { $applied[$k] = $true; [void]$unsure.Remove($k); continue }
                 if ((& $isOn $k) -or ($k -in $boot -and $k -in $LateItems)) { $applied[$k] = $true }
                 elseif ($Choices.Contains($k) -and (Test-Applied $k)) { $bulk.On = $true; $boxes[$k].IsChecked = $false; $bulk.On = $false }
             }
@@ -2332,7 +2395,9 @@ function Show-Gui {
             if ($store.Count) { Add-RemovedApps $store; & $showReturned }
         }
         if ($runState.Action -in 'apply', 'undo', 'revert', 'fixupdate') { & $showBroken; if ($script:GuiCat.Page -eq 'help') { & $showHelp } }
-        if ($runState.Action -eq 'fixupdate') { & $showPulse }
+        if ($runState.Action -eq 'setup' -and 'REG' -in $runState.Job.Setup) { $script:Revertable = @(Get-RevertableKeys); & $showBroken }
+        if ($runState.Action -in 'fixupdate', 'setup') { & $showPulse }
+        if ($runState.Action -in 'apply', 'undo', 'revert', 'setup') { & $showCompare }
         if ($runState.Action -in 'apply', 'undo', 'revert') {
             & $showLost; & $rememberState; & $showPulse
             if ($script:OnlyPicked) { $script:OnlyPicked = $false; & $filter }
@@ -2426,11 +2491,11 @@ function Show-Gui {
                 if ($script:EdgeData) { $final = 'Дані Edge зникнуть назавжди, якщо їх не синхронізовано. Сам браузер можна встановити знову кнопкою на картці.' } else { $final = ''; $notes += 'Повернути Edge можна кнопкою на картці. Оновлення Windows може встановити його й само.' }
             }
             [pscustomobject]@{ Key = $k; Title = "$($i.Q -replace '\s*\[[^\]]+\]\s*$', '')$(if ($option) { ": $($option.T)" })"; Text = $about.Substring(0, 1).ToUpper() + $about.Substring(1); Place = $placeOf[$k]
-                               Risks = $notes; Final = $final; Boot = $k -in $RebootItems; Undo = $false }
+                               Own = [string]$pcNotes[$k]; Risks = $notes; Final = $final; Boot = $k -in $RebootItems; Undo = $false }
         }
         foreach ($k in $Back) {
             [pscustomobject]@{ Key = $k; Title = $itemByKey[$k].Q -replace '\s*\[[^\]]+\]\s*$', ''; Text = 'Повернеться так, як було до ApexTune.'; Place = $placeOf[$k]
-                               Risks = @(); Final = ''; Boot = $k -in $RebootItems; Undo = $true }
+                               Own = ''; Risks = @(); Final = ''; Boot = $k -in $RebootItems; Undo = $true }
         }
     }
     # подробиці одного твіку
@@ -2438,7 +2503,7 @@ function Show-Gui {
         param([string]$Key)
         if ($script:Loading) { return }
         $i = $itemByKey[$Key]; $name = $i.Q -replace '\s*\[[^\]]+\]\s*$', ''; $about = $i.Desc -replace '^Що робить:\s*', ''
-        $risks = @(if ($useless.ContainsKey($Key)) { $useless[$Key] } elseif ($unsure.ContainsKey($Key)) { "Чи це вже діє, перевірити не вдалося. $($unsure[$Key])" }; if ($breakNotes.ContainsKey($Key)) { $breakNotes[$Key] }; if ($planNotes.ContainsKey($Key)) { $planNotes[$Key] })
+        $risks = @(if ($pcNotes.ContainsKey($Key)) { "Саме для вашого ПК: $($pcNotes[$Key])" }; if ($useless.ContainsKey($Key)) { $useless[$Key] } elseif ($unsure.ContainsKey($Key)) { "Чи це вже діє, перевірити не вдалося. $($unsure[$Key])" }; if ($breakNotes.ContainsKey($Key)) { $breakNotes[$Key] }; if ($planNotes.ContainsKey($Key)) { $planNotes[$Key] })
         $undo = & $undoText $Key
         $win.Cursor = 'Wait'
         try { $rows = @(Get-TweakDetails $Key @(Get-UndoRuns)) } finally { $win.Cursor = $null }
@@ -2669,11 +2734,16 @@ function Show-Gui {
         if (-not $script:Lost.Count) { & $rememberState }
         & $refresh
         & $filter
-        & $checkDisks; & $measure; & $checkPc
+        & $checkDisks; & $measure; & $checkPc; & $readBoots
         Start-Background $ReleaseCheck @($AppVersion) {
             param($Result)
             if ($Result.Count) { & $showNotice 'update' "Оновити до $($Result[0].Version)" $Theme.AccentText $Result[0] $startUpdate }
         }
+        Start-Background $SmbCheck @() {
+            param($Result)
+            $names = @($Result | Where-Object { $_ })
+            if ($names.Count) { $pcNotes['HD_SMB1'] = "Зараз через SMBv1 відкрито мережеві папки: $($names -join ', '). Після вимкнення вони стануть недоступні."; if ($script:InfoKey -eq 'HD_SMB1') { & $showInfo 'HD_SMB1' } }
+        } @() $null 60
         Start-Background $AccountCheck @() {
             param($Result)
             if (-not $Result.Count) { return }
@@ -2685,6 +2755,8 @@ function Show-Gui {
         elseif ($updated) { (Show-Msg "Оновлення не вдалося: $updated" 'ApexTune' 'OK' 'Warning') | Out-Null }
         if ($script:UpdateInstall) { & $script:UpdateInstall }
         Add-Content -LiteralPath (Join-Path $LogDir 'startup.txt') -Value ('{0:yyyy-MM-dd HH:mm:ss}  стан системи перевірено за {1:N1} с' -f (Get-Date), $timer.Elapsed.TotalSeconds) -Encoding UTF8 -ErrorAction SilentlyContinue
+        # робота, яка пережила збій вікна, важливіша за решту нагадувань
+        if (& $attachJob) { return }
         & $showBroken
         if ($script:Broken -and -not $script:AutoResumeSetup -and -not $script:Carry) { & $askBroken }
         if ($script:AutoResumeSetup) {
@@ -2719,7 +2791,7 @@ function Show-Gui {
     } catch { }
     Write-Host ('Вікно готове за {0:N1} с' -f $timer.Elapsed.TotalSeconds) -ForegroundColor DarkGray
     Add-Content -LiteralPath (Join-Path $LogDir 'startup.txt') -Value ('{0:yyyy-MM-dd HH:mm:ss}  вікно готове за {1:N1} с' -f (Get-Date), $timer.Elapsed.TotalSeconds) -Encoding UTF8 -ErrorAction SilentlyContinue
-    $win.Add_ContentRendered({ $loadTimer.Start() })
+    $win.Add_ContentRendered({ $loadTimer.Start(); Confirm-Update })
     [void]$win.ShowDialog()
     if ($runState.File) {
         $runFilePattern = '{0}*' -f [string]$runState.File

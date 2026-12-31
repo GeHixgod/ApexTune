@@ -138,14 +138,28 @@ $SafetyCopies = @(
     @{ Key = 'HKLM\SYSTEM\CurrentControlSet\Control\DeviceGuard'; File = 'DeviceGuard.reg'; T = 'захист ядра' }
     @{ Key = ''; File = 'bcd.bak'; T = 'завантаження Windows' }
 )
+# Копії роблять окремі програми Windows: запускаємо їх разом, а не одну за одною
 function Save-SafetyCopies([string]$Folder, $List = $SafetyCopies) {
-    $good = 0; $bad = @()
+    $good = 0; $bad = @(); $jobs = @{}
+    foreach ($c in $List) {
+        if ($c.Key -and -not (Test-Path -LiteralPath ($c.Key -replace '^(HK\w\w)\\', '$1:\'))) { continue }
+        $file = Join-Path $Folder $c.File; $info = New-Object Diagnostics.ProcessStartInfo
+        $info.FileName = Join-Path ([Environment]::SystemDirectory) $(if ($c.Key) { 'reg.exe' } else { 'bcdedit.exe' })
+        $info.Arguments = if ($c.Key) { "export `"$($c.Key)`" `"$file`" /y" } else { "/export `"$file`"" }
+        $info.UseShellExecute = $false; $info.CreateNoWindow = $true
+        $info.RedirectStandardOutput = $true; $info.RedirectStandardError = $true
+        $jobs[$c.File] = try { [Diagnostics.Process]::Start($info) } catch { $_.Exception.GetBaseException().Message }
+    }
     foreach ($c in $List) {
         $file = Join-Path $Folder $c.File
-        if ($c.Key -and -not (Test-Path -LiteralPath ($c.Key -replace '^(HK\w\w)\\', '$1:\'))) { Log "  Копія «$($c.T)» не потрібна: такого розділу у Windows немає." 'DarkGray'; continue }
+        if (-not $jobs.ContainsKey($c.File)) { Log "  Копія «$($c.T)» не потрібна: такого розділу у Windows немає." 'DarkGray'; continue }
         try {
-            if ($c.Key) { reg.exe export $c.Key $file /y >$null 2>&1 } else { bcdedit.exe /export $file >$null 2>&1 }
-            if ($LASTEXITCODE -ne 0) { throw "код $LASTEXITCODE" }
+            $p = $jobs[$c.File]
+            if ($p -is [string]) { throw $p }
+            # обидві програми пишуть лише один рядок, тому переповнити вивід не можуть
+            if (-not $p.WaitForExit(60000)) { try { $p.Kill() } catch { }; throw 'Windows не відповіла за хвилину' }
+            $code = $p.ExitCode; $p.Dispose()
+            if ($code -ne 0) { throw "код $code" }
             if (-not (Test-Path -LiteralPath $file) -or -not (Get-Item -LiteralPath $file -Force).Length) { throw 'файла немає або він порожній' }
             $good++
         } catch { $bad += $c.T; Log "  Копія «$($c.T)» не збереглася: $($_.Exception.Message)" }

@@ -26,6 +26,13 @@
             Info (Tr 'uKey' $r.Target)
         }
 
+        'fileval' { Write-RegMark $r.Target $r.Name $r.Old; Info "reg: $($r.Target) $($r.Name)" }
+
+        'filekey' {
+            if ($r.Old -eq '<present>') { (Open-RegKey $r.Target -Create).Close() }
+            elseif (-not (Remove-EmptyKey $r.Target)) { $script:UndoLeft = $true }
+        }
+
         'service' {
             switch ($r.Old) {
                 'AutomaticDelayed' { sc.exe config $r.Target start= delayed-auto | Out-Null }
@@ -120,7 +127,7 @@ function Save-UndoRun([string]$Folder, [bool]$Finished) {
     $me = Get-PcIdentity
     $done = @($script:Results | Where-Object { $_ } | Select-Object -Skip ([int]$script:RunFirst) | ForEach-Object { [ordered]@{ K = $_.Id; State = $_.State } })
     $run = [ordered]@{ App = 'ApexTune'; Format = 2; Version = $AppVersion; Created = (Get-Date).ToString('s'); Windows = $script:WinLabel
-                       User = $me.User; Machine = $me.Machine; Finished = $Finished; Pid = $PID; Items = $done; Apps = @($script:AppsPick | Where-Object { $_ }) }
+                       User = $me.User; Machine = $me.Machine; Finished = $Finished; Pid = $PID; Items = $done; Lost = @($script:RegLost | Where-Object { $_ }); Apps = @($script:AppsPick | Where-Object { $_ }) }
     try { Set-FileSafely (Join-Path $Folder 'run.json') ($run | ConvertTo-Json -Depth 4) } catch { Log "Не вдалося записати відомості про запуск: $($_.Exception.Message)" 'DarkYellow' }
 }
 
@@ -157,6 +164,7 @@ function Get-UndoRuns {
         if ($d.Name -match '^Backup_(\d{8}_\d{6})') { try { $time = [datetime]::ParseExact($Matches[1], 'yyyyMMdd_HHmmss', [Globalization.CultureInfo]::InvariantCulture) } catch { } }
         $run = [pscustomobject]@{
             Folder = $d.FullName; File = $file; Time = $time; Rows = $rows; OneWay = $oneWay; Apps = @($meta.Apps | Where-Object { $_ }); Broken = $broken
+            Lost = @($meta.Lost | Where-Object { $_ })
             Seen = [bool]$meta.Seen; Pid = [int]$meta.Pid; Created = [string]$meta.Created
             Old = -not $meta; Finished = (-not $meta -or [bool]$meta.Finished)
             # інший ПК або перевстановлена Windows: старі значення звідти тут не підходять
@@ -205,6 +213,8 @@ function Get-UndoNow($Data) {
         switch ($Data.Type) {
             'reg'     { return (Read-RegText $Data.Target $Data.Name).Text }
             'regkey'  { return $(if (Test-Path -LiteralPath $Data.Target) { '<present>' } else { '<absent>' }) }
+            'fileval' { return Read-RegMark $Data.Target $Data.Name }
+            'filekey' { $k = Open-RegKey $Data.Target; if ($k) { $k.Close(); return '<present>' }; return '<absent>' }
             'service' {
                 $s = Get-Service -Name $Data.Target -ErrorAction SilentlyContinue
                 if (-not $s) { return '<gone>' }
@@ -281,7 +291,7 @@ function Get-UndoPlan($Runs, $All, [string[]]$Keys, [hashtable]$Cache = @{}) {
     }
     foreach ($item in $items.Values) {
         $item.State = foreach ($s in 'changed', 'newer', 'unknown', 'back', 'foreign', 'gone', 'same') { if ($s -in $item.States) { $s; break } }
-        $item.Title = if ($item.Key) { (Tr "q_$($item.Key)") -replace '\s*\[[^\]]+\]\s*$', '' } else { 'Інші зміни' }
+        $item.Title = if ($item.Key -like 'REG:*') { "Ваш файл $($item.Key.Substring(4))" } elseif ($item.Key) { (Tr "q_$($item.Key)") -replace '\s*\[[^\]]+\]\s*$', '' } else { 'Інші зміни' }
         [pscustomobject]$item
     }
 }
@@ -312,10 +322,10 @@ function Invoke-Undo($Picks) {
             $notes += 'Повернути все одно можна в «Налаштування» → «Історія змін».'
         } elseif ($item.State -eq 'foreign') { $state = 'backskip'; $notes += 'Зміни зроблено в іншому обліковому записі або в іншій Windows.' }
         else {
-            $touched = @{}; $wrong = 0; $late = $item.Key -in $RebootItems -and $item.State -ne 'same'
+            $touched = @{}; $wrong = 0; $kept = 0; $late = $item.Key -in $RebootItems -and $item.State -ne 'same'
             foreach ($view in $item.Rows.Values) {
                 if ($view.State -eq 'gone') { $notes += "$(Get-UndoLabel $view.Data): у Windows цього вже немає."; continue }
-                $script:UndoKept = $false; $error_ = ''
+                $script:UndoKept = $false; $script:UndoLeft = $false; $error_ = ''
                 # новіші записи першими: останнім лишається найдавніше значення
                 foreach ($x in $view.List) {
                     if ((Get-UndoNow $x.Row.Data) -eq (Get-UndoOld $x.Row.Data)) { continue }
@@ -326,7 +336,9 @@ function Invoke-Undo($Picks) {
                 # перечитуємо: повернено лише те, що справді має попереднє значення
                 $now = Get-UndoNow $view.Data
                 if ($script:UndoKept) { $state = 'backskip'; $notes += 'Залишено вимкненим за вашою відповіддю.'; continue }
-                if ($now -ne $view.Will) {
+                # розділ створив ваш .reg, але відтоді в ньому з'явилося щось інше
+                if ($script:UndoLeft -and -not $error_) { $kept++ }
+                elseif ($now -ne $view.Will) {
                     if ($now -eq '<unknown>' -and -not $error_) { $notes += "$(Get-UndoLabel $view.Data): значення записано, але перевірити його не вдалося." }
                     elseif (-not $error_ -and $view.Data.Target -in 'smb1_on', 'recall_on') { $late = $true }
                     else {
@@ -338,6 +350,7 @@ function Invoke-Undo($Picks) {
                 if ($view.Data.Type -eq 'service' -and $view.Data.Kind -eq 'Running' -and [string](Get-Service -Name $view.Data.Target -ErrorAction SilentlyContinue).Status -ne 'Running') { $late = $true }
                 foreach ($x in $view.List) { $x.Row.Data.Undone = (Get-Date).ToString('s'); $touched[$x.Run.Folder] = $x.Run }
             }
+            if ($kept) { $notes += "Лишилося розділів реєстру, у яких уже є інші дані: $kept." }
             foreach ($run in $touched.Values) {
                 try { Save-UndoRows $run } catch { $notes += "Значення повернено, але позначку в історії записати не вдалося: $($_.Exception.Message)" }
             }
@@ -367,6 +380,8 @@ function Get-UndoLabel($Data) {
     switch ($Data.Type) {
         'reg'     { if ($Data.Name) { return $Data.Name }; return Split-Path $Data.Target -Leaf }
         'regkey'  { return 'Розділ реєстру' }
+        'fileval' { return $(if ($Data.Name) { $Data.Name } else { '(типове значення)' }) }
+        'filekey' { return "Розділ $((Split-RegPath $Data.Target).Leaf)" }
         'service' { return "Служба $($Data.Target)" }
         'task'    { return "Завдання $($Data.Name)" }
     }
@@ -387,12 +402,13 @@ function Get-UndoLabel($Data) {
 
 function Format-UndoValue($Data, [string]$Value) {
     switch ($Value) {
-        '<absent>'         { return $(if ($Data.Type -eq 'reg') { 'не задано' } else { 'немає' }) }
+        '<absent>'         { return $(if ($Data.Type -in 'reg', 'fileval') { 'не задано' } else { 'немає' }) }
         '<present>'        { return 'є' }
         '<gone>'           { return 'немає у Windows' }
         '<unknown>'        { return 'невідомо' }
     }
     if ($Data.Type -eq 'reg') { return Format-RegValue $Value }
+    if ($Data.Type -eq 'fileval') { $text = $Value -replace '^\w+\|', '' -replace "`n", ','; return $(if ($text) { Format-RegValue $text } else { 'порожньо' }) }
     if ($Data.Target -eq 'powerplan') {
         $name = [string](Get-RegValue "HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes\$Value" 'FriendlyName')
         return $(if ($name) { ($name -split ',')[-1].Trim() } else { $Value.Substring(0, [Math]::Min(8, $Value.Length)) })

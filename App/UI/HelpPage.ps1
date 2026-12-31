@@ -56,7 +56,7 @@ function Show-TweakDetails($Info, $Rows) {
 # Повертає Yes або No
 function Show-RegPreview([string[]]$Files) {
     $list = @(Get-RegPreview $Files)
-    $w = New-AppDialog 'Що змінять ваші .reg' 'Ще нічого не імпортовано. Відкату для .reg немає, тому перегляньте, що саме зміниться в реєстрі.' 860
+    $w = New-AppDialog 'Що змінять ваші .reg' 'Ще нічого не імпортовано. Перегляньте, що саме зміниться в реєстрі. Потім кожен файл можна буде повернути через «Історію змін».' 860
     $w.FindName('Scroll').MaxHeight = [Math]::Max(160, [Math]::Min(560, [Windows.SystemParameters]::WorkArea.Height - 280))
     $kinds = [ordered]@{
         del    = @{ T = 'Видалиться';          C = $Theme.Bad;        W = 'delkey', 'del' }
@@ -70,7 +70,7 @@ function Show-RegPreview([string[]]$Files) {
         $same = @($f.Rows | Where-Object { $_.What -eq 'same' }).Count
         $sum = @(foreach ($k in $kinds.Values) { $n = @($f.Rows | Where-Object { $_.What -in $k.W }).Count; if ($n) { "$($k.T): $n" } }) + @(if ($same) { "Уже так: $same" })
         Add-DialogText $w $(if ($sum.Count) { $sum -join '  ·  ' } else { 'Файл нічого не змінює.' }) $Theme.Muted 13
-        if ($f.Unread) { Add-DialogText $w "⚠ Рядків, які не вдалося розпізнати: $($f.Unread). Перегляньте файл у Блокноті." $Theme.Risk 13 '0,2,0,0' }
+        if ($f.Unread) { Add-DialogText $w "⚠ Рядків, які не вдалося розпізнати: $($f.Unread). Перегляньте файл у Блокноті: їх відкат не поверне." $Theme.Risk 13 '0,2,0,0' }
         $left = 200
         foreach ($k in $kinds.Values) {
             $rows = @($f.Rows | Where-Object { $_.What -in $k.W })

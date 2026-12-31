@@ -131,7 +131,10 @@ function Show-UndoHistory($Owner, [string]$Folder) {
                 $c.Add_Checked($hCount); $c.Add_Unchecked($hCount)
                 [void]$in.Children.Add($c)
                 if ($PartWayItems[$item.Key]) { [void]$in.Children.Add((New-DialogText "⚠ $($PartWayItems[$item.Key])" $Theme.Risk 13 '28,3,0,0')) }
-                $table = New-UndoTable @($item.Rows.Values)
+                foreach ($lost in @($hs.Chosen | Where-Object { $_.Folder -in $item.Runs -or $item.State -eq 'same' } | ForEach-Object { $_.Lost } | Where-Object { $_ -and $_.K -eq $item.Key })) { [void]$in.Children.Add((New-DialogText "⚠ Рядків файлу, які ApexTune не розпізнав: $($lost.N). Їх відкат не поверне." $Theme.Risk 13 '28,3,0,0')) }
+                # тисячі рядків вікно малювало б надто довго
+                $shown = @($item.Rows.Values | Select-Object -First 200)
+                $table = New-UndoTable $shown
                 $table.Grid.Margin = '28,6,0,0'
                 if ($item.Rows.Count -gt 3) {
                     # довгі списки згорнуто, щоб вікно лишалося оглядним
@@ -143,6 +146,7 @@ function Show-UndoHistory($Owner, [string]$Folder) {
                     [void]$in.Children.Add($more)
                 }
                 [void]$in.Children.Add($table.Grid)
+                if ($item.Rows.Count -gt $shown.Count) { [void]$in.Children.Add((New-DialogText "Показано перші $($shown.Count) з $($item.Rows.Count). Повернуться всі." $Theme.Muted 12 '28,3,0,0')) }
                 [void]$hx.List.Children.Add($box)
                 $hs.Cards += @{ Check = $c; Item = $item; Wills = $table.Wills }
             }
@@ -159,7 +163,7 @@ function Show-UndoHistory($Owner, [string]$Folder) {
         } finally { $hs.Busy = $false; $hw.Cursor = $null }
         & $hCount
     }
-    $hx.Foot.Text = 'Відкат ніколи не повертає видалених програм, очищених файлів і змін із ваших .reg.'
+    $hx.Foot.Text = 'Відкат ніколи не повертає видалених програм та очищених файлів.'
     $hx.Runs.Add_SelectionChanged($hShow)
     # Checked спрацьовує лише для ввімкненої кнопки, тому обидві ведуть до одного перерахунку
     $hx.One.Add_Checked($hShow); $hx.Since.Add_Checked($hShow)

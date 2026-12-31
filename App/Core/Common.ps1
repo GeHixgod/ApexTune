@@ -49,11 +49,27 @@ function Add-Undo([string]$Type, [string]$Target, [string]$Name = '', [string]$K
 
 # Значення реєстру як текст для журналу: без розгортання %змінних% і разом із типом
 function Read-RegText([string]$Path, [string]$Name) {
-    $key = Get-Item -LiteralPath $Path -ErrorAction SilentlyContinue
-    if (-not $key -or $Name -notin $key.GetValueNames()) { return @{ Text = '<absent>'; Kind = '' } }
-    $value = $key.GetValue($Name, $null, 'DoNotExpandEnvironmentNames'); $kind = [string]$key.GetValueKind($Name)
-    $text = switch ($kind) { 'Binary' { @($value) -join ',' } 'MultiString' { @($value) -join "`n" } default { [string]$value } }
-    return @{ Text = $text; Kind = $kind }
+    $key = try { Open-RegKey $Path } catch { $null }
+    if (-not $key) { return @{ Text = '<absent>'; Kind = '' } }
+    try {
+        $value = $key.GetValue($Name, $null, 'DoNotExpandEnvironmentNames')
+        if ($null -eq $value) { return @{ Text = '<absent>'; Kind = '' } }
+        $kind = [string]$key.GetValueKind($Name)
+        $text = switch ($kind) { 'Binary' { @($value) -join ',' } 'MultiString' { @($value) -join "`n" } default { [string]$value } }
+        return @{ Text = $text; Kind = $kind }
+    } finally { $key.Close() }
+}
+
+# Розділ реєстру без командлетів: так у багато разів швидше, і назви з «/» та «*» читаються правильно.
+# Шлях: HKCU:\…, HKLM:\…, HKEY_…\… або Registry::HKEY_…\…. Якщо розділу немає, повертає $null; відмову в доступі не ховає
+$RegHives = @{ HKCU = 'CurrentUser'; HKEY_CURRENT_USER = 'CurrentUser'; HKLM = 'LocalMachine'; HKEY_LOCAL_MACHINE = 'LocalMachine'; HKEY_CLASSES_ROOT = 'ClassesRoot'; HKEY_USERS = 'Users'; HKEY_CURRENT_CONFIG = 'CurrentConfig' }
+function Open-RegKey([string]$Path, [switch]$Write, [switch]$Create) {
+    $hive, $rest = ($Path -replace '^(Microsoft\.PowerShell\.Core\\)?Registry::', '') -split '\\', 2
+    $hive = $RegHives[$hive.TrimEnd(':')]
+    if (-not $hive) { throw "Невідомий розділ реєстру: $Path" }
+    $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]$hive, [Microsoft.Win32.RegistryView]::Default)
+    if (-not $rest) { return $base }
+    try { if ($Create) { return $base.CreateSubKey($rest) }; return $base.OpenSubKey($rest, [bool]$Write) } finally { $base.Close() }
 }
 
 # HKCU: і HKLM: читаємо напряму: командлети PowerShell у багато разів повільніші, а пунктів десятки

@@ -125,11 +125,12 @@ function Show-ChangePlan([string]$Title, [string]$Intro, $Plan, $Off = @(), [str
         if ($tags.Count) { $tag = New-DialogText ($tags -join '  ·  ') $Theme.Faint 12; $tag.VerticalAlignment = 'Center'; [void]$line.Children.Add($tag) }
         [void]$in.Children.Add($line)
         [void]$in.Children.Add((New-DialogText $p.Text $Theme.Soft 13 '0,1,0,0'))
+        if ($p.Own) { $own = New-DialogText "Саме для вашого ПК: $($p.Own)" $Theme.Warn 13 '0,2,0,0'; $own.FontWeight = 'SemiBold'; [void]$in.Children.Add($own) }
         foreach ($n in $p.Risks) { [void]$in.Children.Add((New-DialogText "⚠ $n" $Theme.Risk 13 '0,2,0,0')) }
         if ($p.Final) { [void]$in.Children.Add((New-DialogText "✕ $($p.Final)" $Theme.Bad 13 '0,2,0,0')) }
         $c = New-Object Windows.Controls.CheckBox
         $c.Style = $w.FindResource('PlainCheck'); $c.Content = $in; $c.IsChecked = $On; $c.Margin = '0,5'
-        [Windows.Automation.AutomationProperties]::SetName($c, "$($p.Title). $($p.Text) $($p.Risks -join ' ') $($p.Final)")
+        [Windows.Automation.AutomationProperties]::SetName($c, "$($p.Title). $($p.Text) $($p.Own) $($p.Risks -join ' ') $($p.Final)")
         $c.Add_Checked($cCount); $c.Add_Unchecked($cCount)
         [void]$Host_.Children.Add($c)
         $cs.Cards += @{ Check = $c; Item = $p }
@@ -137,8 +138,8 @@ function Show-ChangePlan([string]$Title, [string]$Intro, $Plan, $Off = @(), [str
     }
     $groups = @(
         @{ T = 'Не можна повернути';            C = $Theme.Bad; L = @($Plan | Where-Object { -not $_.Undo -and $_.Final }) }
-        @{ T = 'Може вплинути на роботу';       C = $Theme.Risk; L = @($Plan | Where-Object { -not $_.Undo -and -not $_.Final -and $_.Risks }) }
-        @{ T = 'Без відомих побічних наслідків'; C = $Theme.AccentText; L = @($Plan | Where-Object { -not $_.Undo -and -not $_.Final -and -not $_.Risks }) }
+        @{ T = 'Може вплинути на роботу';       C = $Theme.Risk; L = @($Plan | Where-Object { -not $_.Undo -and -not $_.Final -and ($_.Risks -or $_.Own) }) }
+        @{ T = 'Без відомих побічних наслідків'; C = $Theme.AccentText; L = @($Plan | Where-Object { -not $_.Undo -and -not $_.Final -and -not $_.Risks -and -not $_.Own }) }
         @{ T = 'Буде повернено, як було';       C = $Theme.Warn; L = @($Plan | Where-Object { $_.Undo }) }
     )
     $gap = '0,0,0,2'

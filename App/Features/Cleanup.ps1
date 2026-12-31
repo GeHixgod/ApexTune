@@ -109,7 +109,7 @@ function Remove-CleanFiles([string]$Key) {
     $before = Get-FolderSize $targets
     foreach ($t in $targets) { Remove-Item -LiteralPath $t -Recurse -Force -ErrorAction SilentlyContinue }
     $left = Get-FolderSize @($targets | Where-Object { Test-Path -LiteralPath $_ })
-    $script:StepInfo = "Звільнено $(Format-Size ([Math]::Max(0, $before - $left)))."
+    $script:StepInfo = "Звільнено $(Format-Size ([Math]::Max([long]0, [long]($before - $left))))."
     if ($left -gt 1MB) { $script:StepInfo += " Ще $(Format-Size $left) зайняті програмами, які зараз працюють." }
 }
 
@@ -135,7 +135,7 @@ $CleanSteps = @{
         $size = Get-FolderSize @(& $CleanScan (Get-CleanDirs) 'delivery')
         Delete-DeliveryOptimizationCache -Force -ErrorAction Stop | Out-Null
         $left = Get-FolderSize @(& $CleanScan (Get-CleanDirs) 'delivery')
-        $script:StepInfo = if ($size) { "Звільнено $(Format-Size ([Math]::Max(0, $size - $left)))." } else { 'Немає чого видаляти.' }
+        $script:StepInfo = if ($size) { "Звільнено $(Format-Size ([Math]::Max([long]0, [long]($size - $left))))." } else { 'Немає чого видаляти.' }
     }
     bin = {
         if (-not ('ApexTune.Bin' -as [type])) { Add-Type -TypeDefinition $BinSource }
@@ -143,7 +143,7 @@ $CleanSteps = @{
         if (-not $was[1]) { $script:StepInfo = 'Немає чого видаляти.'; return }
         $code = [ApexTune.Bin]::Empty(); $left = [ApexTune.Bin]::Query()
         if ($code -ne 0 -and $left[1]) { throw "Windows не очистила Кошик (код $code)." }
-        $script:StepInfo = "Звільнено $(Format-Size ([Math]::Max(0, $was[0] - $left[0])))."
+        $script:StepInfo = "Звільнено $(Format-Size ([Math]::Max([long]0, [long]($was[0] - $left[0]))))."
     }
 }
 

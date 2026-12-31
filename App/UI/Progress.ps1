@@ -7,6 +7,17 @@ function Invoke-Job([string]$File) {
     # Процес прихований, тому власних вікон не показує: їх не видно, і завдання
     # зависало б на невидимому запиті. Усі запитання показує головне вікно ApexTune,
     # а відповідь повертається файлом поруч із файлом завдання.
+    # завдання, яке нічого не змінює, іншим не заважає
+    if ($job.Action -ne 'appstatus' -and -not (Enter-Job $File ([string]$job.Action))) {
+        Log 'Інша робота ApexTune ще триває, тому цю не розпочато. Дочекайтеся її завершення й спробуйте знову.' 'Red'
+        return
+    }
+    # головне вікно могло закритися аварійно. Відкрите замість нього лишає свій номер поруч із файлом завдання
+    function Test-GuiAlive {
+        $gui = $job.GuiPid
+        try { if ([IO.File]::Exists("$File.gui")) { $gui = [int][IO.File]::ReadAllText("$File.gui") } } catch { }
+        return -not $gui -or [bool](Get-Process -Id $gui -ErrorAction SilentlyContinue)
+    }
     function Show-Msg {
         param([string]$Text, [string]$Title = 'ApexTune', [string]$Buttons = 'OK', [string]$Icon = 'Information')
         $refuse = if ($Buttons -eq 'OK') { 'OK' } else { 'No' }
@@ -18,8 +29,8 @@ function Invoke-Job([string]$File) {
         [Console]::Out.WriteLine("##Q|ASK|$id|$data"); [Console]::Out.Flush()
         while (-not (Test-Path -LiteralPath $response)) {
             if (Test-Path -LiteralPath "$File.cancel") { return $refuse }
-            # головне вікно закрилося аварійно: відповіді вже не буде
-            if ($job.GuiPid -and -not (Get-Process -Id $job.GuiPid -ErrorAction SilentlyContinue)) { return $refuse }
+            # відповіді вже не буде
+            if (-not (Test-GuiAlive)) { return $refuse }
             Start-Sleep -Milliseconds 200
         }
         $answer = ([string](Get-Content -LiteralPath $response -Raw -ErrorAction SilentlyContinue)).Trim()
@@ -31,7 +42,7 @@ function Invoke-Job([string]$File) {
     # консолі немає, тому текстовий запит тут завис би назавжди
     function Read-Host([string]$Prompt) { throw "Фонове завдання не може поставити текстовий запит: $Prompt" }
     function Clear-Host { }
-    switch ($job.Action) {
+    try { switch ($job.Action) {
         'setup'     { Invoke-Setup ([string[]]$job.Setup) }
         'install'   { Install-Apps ([string[]]$job.Install) }
         'update'    { Install-Apps ([string[]]$job.Install) -Update }
@@ -67,7 +78,7 @@ function Invoke-Job([string]$File) {
             if ($job.Revert) { Invoke-Revert ([string[]]$job.Revert) }
             if ($script:GuiSel) { Invoke-Optimize }
         }
-    }
+    } } finally { Exit-Job }
     if ($script:Results) {
         $json = ConvertTo-Json -InputObject @($script:Results) -Compress
         [Console]::Out.WriteLine("##R|$([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($json)))"); [Console]::Out.Flush()

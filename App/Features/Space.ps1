@@ -127,7 +127,7 @@ function New-SpaceRow([string]$Name, [string]$Note, [long]$Size, [long]$Total, $
     [void]$info.Children.Add($title)
     if ($Note) { $n = New-SpaceText $Note $Theme.Muted 12; $n.TextWrapping = 'NoWrap'; $n.TextTrimming = 'CharacterEllipsis'; $n.ToolTip = $Note; [void]$info.Children.Add($n) }
     $line = New-Object Windows.Controls.ProgressBar
-    $line.Height = 4; $line.Margin = '0,5,0,0'; $line.Maximum = [Math]::Max(1, $Total); $line.Value = $Size
+    $line.Height = 4; $line.Margin = '0,5,0,0'; $line.Maximum = [Math]::Max([long]1, $Total); $line.Value = $Size
     [void]$info.Children.Add($line); [void]$row.Children.Add($info)
     $card = New-Object Windows.Controls.Border
     $card.Background = $Theme.Card; $card.BorderBrush = $Theme.Line; $card.BorderThickness = '1'; $card.CornerRadius = '12'; $card.Padding = '14,9'; $card.Margin = '0,0,0,4'
