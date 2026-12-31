@@ -1,36 +1,23 @@
-# ApexTune 2026.12.17
+# ApexTune 2026.12.18
 
 Українською — нижче.
 
-## Safety
+## New
 
-- **Safe update.** If the power goes off while ApexTune is updating, `Start.bat` brings the previous version back by itself. The same happens if the new version does not open. This protects updates made from 2026.12.17 and later.
-- **One task at a time.** If the window closed because of an error and the work is still running, ApexTune shows its progress after you open it again and does not start another one over it.
-- **Undo for your `.reg` files.** Files imported in “After install” now appear in “Change history”, and each one can be undone. The previous values and deleted keys come back. Lines of a file that ApexTune did not recognize cannot be undone, and it tells you how many there are.
-- **Warnings for your PC.** ApexTune warns you about items that may do harm on this very computer:
-  - Game Bar and the power plan on Ryzen 7900X3D, 7950X3D, 9900X3D and 9950X3D;
-  - remote desktop, when you are connected through it;
-  - core isolation, when FACEIT or Riot Vanguard is installed;
-  - OneDrive, when your folders are in it;
-  - SMBv1, when network folders are open through it.
+- **“Show all tray icons” tweak** (System → Taskbar, Windows 11). App icons leave the hidden menu behind the arrow and stay by the clock. Windows still hides the icon of a newly installed app: apply the tweak again then. It can be undone.
+- **Arke installs by itself.** ApexTune downloads it from the official GitHub, checks the checksum and installs it. Before, it only opened the page. It is also updated this way.
 
-## Before / after
+## Faster
 
-- A new tile on “Home” shows the Windows start time, used memory and the number of processes before the tweaks and now. The start time comes from the log of Windows itself.
-
-## Speed
-
-- Backup copies before applying are made at the same time, not one after another.
-- After applying, the window no longer checks again what has just been checked.
+- **Preparing winget takes about a third of the download.** On a PC without winget, ApexTune used to start with slow ways and could fetch over 300 MB for every kind of processor. Now it takes only the files for your PC, about 90 MB, and skips those you already have. The window shows how much has been downloaded.
 
 ## Fixed
 
-- Cleanup no longer stops with an error when a step frees more than 2 GB.
-
-## Program icons
-
-- **Every program in the catalog has its icon.** Added Everything, WizTree, HWiNFO, WinRust, IrfanView, XnView MP and Paint.NET, which showed only a letter.
-- **Dark icons are easy to see.** Alacritty and LibreOffice got their color icons. Other almost black icons, such as Zed and Espanso, now lie on a light tile. This also works for your installed programs and startup.
+- **Classic context menu** and other File Explorer tweaks: ApexTune now offers to restart File Explorer right away. Before, the change showed only after you signed in again. The menu tweak also repairs an incomplete registry entry.
+- **Visual C++ 2005** downloads again: Microsoft removed the page ApexTune took the link from.
+- The frame of the selected button in the bottom menu should no longer be cut off when Windows display scaling is on.
+- Long Windows error texts no longer show up as separate lines in the middle of the progress window.
+- Some cleanup messages were in Ukrainian in the English version.
 
 ## Install
 
@@ -44,35 +31,22 @@ Or download `ApexTune.zip`, unpack it and run `Start.bat`.
 
 # Українською
 
-## Безпека
+## Нове
 
-- **Безпечне оновлення.** Якщо під час оновлення ApexTune зникне світло, `Start.bat` сам поверне попередню версію. Так само буде, якщо нова версія не відкриється. Захист діє для оновлень, які починаються з 2026.12.17 або новішої.
-- **Одна робота за раз.** Якщо вікно закрилося через збій, а робота ще триває, після запуску ApexTune покаже її хід і не почне іншу поверх неї.
-- **Відкат ваших `.reg`.** Файли, імпортовані в «Після інсталяції», тепер є в «Історії змін», і кожен можна скасувати. Повертаються попередні значення й видалені розділи. Рядки, яких ApexTune не розпізнав, повернути не можна, і він каже, скільки їх.
-- **Попередження для вашого ПК.** ApexTune попереджає про пункти, які можуть зашкодити саме на цьому комп'ютері:
-  - Game Bar і план живлення на Ryzen 7900X3D, 7950X3D, 9900X3D і 9950X3D;
-  - віддалений робочий стіл, коли ви через нього підключені;
-  - ізоляція ядра, коли встановлено FACEIT або Riot Vanguard;
-  - OneDrive, коли в ньому лежать ваші папки;
-  - SMBv1, коли через нього відкрито мережеві папки.
+- **Твік «Показувати всі значки в треї»** (Система → Панель завдань, Windows 11). Значки програм виходять із прихованого меню за стрілкою і завжди видні біля годинника. Значок щойно встановленої програми Windows однаково спершу ховає: тоді застосуйте твік ще раз. Його можна відкотити.
+- **Arke встановлюється сам.** ApexTune завантажує його з офіційного GitHub, звіряє контрольну суму і встановлює. Раніше лише відкривалася сторінка. Оновлюється він так само.
 
-## Було / стало
+## Швидше
 
-- Нова плитка на «Головній» показує час запуску Windows, зайняту пам'ять і кількість процесів до твіків і зараз. Час запуску береться з журналу самої Windows.
-
-## Швидкість
-
-- Резервні копії перед застосуванням робляться одночасно, а не одна за одною.
-- Після застосування вікно більше не перевіряє вдруге те, що щойно перевірено.
+- **Для підготовки winget треба завантажити приблизно втричі менше.** На ПК без winget ApexTune починав із повільних способів і міг завантажувати понад 300 МБ для всіх видів процесорів. Тепер він бере лише файли для вашого ПК, близько 90 МБ, і пропускає ті, що вже є. Вікно показує, скільки завантажено.
 
 ## Виправлено
 
-- Очищення більше не завершується помилкою, коли один крок звільняє понад 2 ГБ.
-
-## Іконки програм
-
-- **Кожна програма в каталозі має іконку.** Додано Everything, WizTree, HWiNFO, WinRust, IrfanView, XnView MP і Paint.NET: раніше там була лише літера.
-- **Темні іконки добре видно.** Alacritty та LibreOffice отримали кольорові іконки. Інші майже чорні іконки, як-от Zed і Espanso, тепер лежать на світлій підкладці. Це працює і для встановлених програм, і для автозавантаження.
+- **Класичне контекстне меню** та інші твіки Провідника: ApexTune одразу пропонує перезапустити Провідник. Раніше зміну було видно лише після нового входу у Windows. Твік меню також виправляє неповний запис у реєстрі.
+- **Visual C++ 2005** знову завантажується: Microsoft прибрала сторінку, з якої ApexTune брав посилання.
+- Рамка вибраної кнопки в нижньому меню більше не має обрізатися, коли у Windows увімкнено масштаб екрана.
+- Довгі тексти помилок Windows більше не вискакують окремими рядками посеред вікна виконання.
+- Частина повідомлень очищення в англійській версії була українською.
 
 ## Встановлення
 

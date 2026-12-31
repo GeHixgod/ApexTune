@@ -751,6 +751,22 @@ if ($SelfTest) {
             Assert ([bool]$window) 'The window did not open after the update. / Після оновлення вікно не відкрилося.'
             "2000.1.1 → $AppVersion"
         }
+        'Program downloads / Завантаження програм' = {
+            # the real archive of Microsoft on GitHub: only one small file is taken out of it
+            # справжній архів Microsoft на GitHub: з нього береться лише один малий файл
+            $dir = Join-Path $lab 'winget'; $null = New-Item -ItemType Directory -Path $dir -Force
+            $url = 'https://github.com/microsoft/winget-cli/releases/latest/download/DesktopAppInstaller_Dependencies.zip'
+            $got = @(); $why = ''
+            foreach ($try in 1..3) {
+                try { $got = @(Receive-ZipEntries $url { param($n) $n -like 'x64/Microsoft.VCLibs.140.00_*' } $dir { param($Name, $Got, $All) }); break } catch { $why = "$($_.Exception.GetBaseException().Message)"; Start-Sleep -Seconds 5 }
+            }
+            Assert ($got.Count -eq 1 -and (Get-Item -LiteralPath $got[0]).Length -gt 500KB) "The file was not taken out of the archive / Файл не вийнято з архіву: $why"
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            $zip = [IO.Compression.ZipFile]::OpenRead($got[0])
+            try { Assert ([bool]($zip.Entries | Where-Object { $_.FullName -eq 'AppxSignature.p7x' })) 'The package is damaged. / Пакет пошкоджено.' } finally { $zip.Dispose() }
+            foreach ($id in $DirectSetup.Keys) { Assert (@($script:AppList | Where-Object { $_.Id -eq $id -and $_.Repo -like 'https://github.com/*' }).Count -eq 1) "No official page for / Немає офіційної сторінки для $id" }
+            'part of the archive / частина архіву'
+        }
     }
     $failed = 0; $table = @('| Test / Перевірка | Result / Результат |', '|---|---|')
     foreach ($name in $tests.Keys) {
