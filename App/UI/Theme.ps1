@@ -243,7 +243,7 @@ function Get-DialXaml([string]$Name) {
   <Canvas IsHitTestVisible="False">
     $halo
     <Path Data="$arc" Stroke="%Raised%" StrokeThickness="15" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-    <Path x:Name="$($Name)Arc" Stroke="%Accent%" StrokeThickness="15" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+    <Path x:Name="$($Name)Arc" Data="$arc" Stroke="%Accent%" StrokeThickness="15" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeDashCap="Round" StrokeDashArray="34.3,99" StrokeDashOffset="34.17"/>
   </Canvas>
   <StackPanel VerticalAlignment="Center" Margin="0,8,0,0">
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
@@ -255,13 +255,18 @@ function Get-DialXaml([string]$Name) {
 </Grid>
 "@
 }
-# $Share: від 0 до 1. Нуль видно як крапку на початку шкали
-function Set-Dial($Path, [double]$Share) {
-    $deg = 270 * [Math]::Max(0.002, [Math]::Min(1.0, $Share)); $a = (135 + $deg) * [Math]::PI / 180
-    $x = [Math]::Round(125 + 109 * [Math]::Cos($a), 2); $y = [Math]::Round(125 + 109 * [Math]::Sin($a), 2)
-    $data = "M 47.93,202.07 A 109,109 0 $([int]($deg -gt 180)) 1 $x,$y"
+# $Share: від 0 до 1. Нуль видно як крапку на початку шкали. $Ms: за скільки мілісекунд дійти до нового місця.
+# Дуга намальована повністю, а видно лише її початок: зсув пунктиру Windows рухає сама, без участі програми.
+# Це хід роботи, а не прикраса, тому він рухається й тоді, коли анімацію у Windows вимкнено
+function Set-Dial($Path, [double]$Share, [int]$Ms = 0) {
+    $to = 34.243 * (1 - [Math]::Max(0.002, [Math]::Min(1.0, $Share))); $what = [Windows.Shapes.Shape]::StrokeDashOffsetProperty
     # дуга та сама: не змушуємо вікно малювати її знову
-    if ($Path.Tag -ne $data) { $Path.Tag = $data; $Path.Data = [Windows.Media.Geometry]::Parse($data) }
+    if ($null -ne $Path.Tag -and [Math]::Abs([double]$Path.Tag - $to) -lt 0.004) { return }
+    $Path.Tag = $to
+    if (-not $Ms) { $Path.BeginAnimation($what, $null); $Path.StrokeDashOffset = $to; return }
+    $move = New-Object Windows.Media.Animation.DoubleAnimation($to, [Windows.Duration][TimeSpan]::FromMilliseconds($Ms))
+    [Windows.Media.Animation.Timeline]::SetDesiredFrameRate($move, 30)
+    $Path.BeginAnimation($what, $move)
 }
 
 function New-ThemedWindow([string]$Xaml) {

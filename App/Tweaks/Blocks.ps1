@@ -200,7 +200,7 @@ $Blocks = @{
         # with Reserved Storage; it does NOT report its current enabled state.
         # Always query the servicing API so the GUI scan reflects the real state.
         $st = $null
-        try { $st = Get-WindowsReservedStorageState -ErrorAction Stop } catch { }
+        try { $st = if ($script:Scan -and $script:SlowState.Reserved) { $script:SlowState.Reserved } else { Get-WindowsReservedStorageState -ErrorAction Stop } } catch { }
         $state = if ($st -and $st.PSObject.Properties['ReservedStorageState']) {
             [string]$st.ReservedStorageState
         } else { '' }

@@ -4,6 +4,8 @@
 # функцій програми; $Done отримує результат уже в головному вікні.
 # $Functions: функції програми, потрібні роботі, $Values: її змінні. Другим аргументом $Done отримує причину невдачі.
 # $Seconds: скільки чекати, перш ніж вважати, що Windows не відповідає.
+# скільки таких перевірок працює просто зараз
+$BackWork = @{ N = 0 }
 function Start-Background([scriptblock]$Work, [object[]]$Arguments, [scriptblock]$Done, [string[]]$Functions, [hashtable]$Values, [int]$Seconds) {
     $ps = [PowerShell]::Create()
     if ($Functions -or $Values) {
@@ -23,6 +25,7 @@ function Start-Background([scriptblock]$Work, [object[]]$Arguments, [scriptblock
     $timer = New-Object Windows.Threading.DispatcherTimer
     $timer.Interval = [TimeSpan]::FromMilliseconds(250)
     $timer.Tag = @{ Shell = $ps; Wait = $ps.BeginInvoke(); Done = $Done; End = $(if ($Seconds) { (Get-Date).AddSeconds($Seconds) }) }
+    $BackWork.N++
     $timer.Add_Tick({
         $task = $this.Tag; $result = @(); $why = ''
         if (-not $task.Wait.IsCompleted) {
@@ -36,6 +39,7 @@ function Start-Background([scriptblock]$Work, [object[]]$Arguments, [scriptblock
             try { $result = @($task.Shell.EndInvoke($task.Wait)) } catch { $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }; $why = $e.Message }
             $task.Shell.Dispose()
         }
+        $BackWork.N--
         try { & $task.Done $result $why } catch { }
     })
     $timer.Start()

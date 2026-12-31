@@ -7,8 +7,10 @@ function Show-Gui {
     Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
     Write-Host (Tr 'scanning') -ForegroundColor DarkGray
     # повільні відповіді Windows збираємо, поки будується вікно
-    $script:SlowState = $null; $slow = @{ Done = [bool]$script:Carry; Since = $null }
-    if (-not $script:Carry) { Start-Background $SlowCheck @() { param($Result) if (-not $slow.Done) { $slow.Done = $true; if ($Result.Count) { $script:SlowState = $Result[0] } } } }
+    $script:SlowState = $null; $slow = @{ Done = $false; Since = $null }
+    $askSlow = { $slow.Done = $false; $slow.Since = $null; Start-Background $SlowCheck @() { param($Result) if (-not $slow.Done) { $slow.Done = $true; if ($Result.Count) { $script:SlowState = $Result[0] } } } }
+    # після зміни мови майже все вже перевірено
+    if (-not $script:Carry -or @($script:Carry.Again | Where-Object { $_ -in $SlowKeys }).Count) { & $askSlow }
     
     $xaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -218,6 +220,8 @@ function Show-Gui {
                   <!--DIAL:Base-->
                   <Button x:Name="BtnBase" Background="%Accent%" Foreground="%OnAccent%" FontWeight="SemiBold" FontSize="14" Padding="26,12" Margin="0,2,0,0" HorizontalAlignment="Center"/>
                   <TextBlock x:Name="BaseText" FontSize="13" Foreground="%Muted%" TextWrapping="Wrap" TextAlignment="Center" Margin="0,10,0,0" MinHeight="70"/>
+                  <TextBlock x:Name="CheckText" FontSize="13" Foreground="%Soft%" TextWrapping="Wrap" TextAlignment="Center" Margin="0,6,0,0" Visibility="Hidden"/>
+                  <Button x:Name="BtnCheck" Content="Перевірити ще раз" Background="Transparent" Foreground="%AccentText%" FontSize="13" Padding="12,6" Margin="0,2,0,0" HorizontalAlignment="Center" Visibility="Hidden" ToolTip="Прочитати стан усіх пунктів у Windows заново"/>
                 </StackPanel>
                 <StackPanel x:Name="Tiles" Grid.Column="2" Width="284" VerticalAlignment="Center"/>
               </Grid>
@@ -324,6 +328,7 @@ function Show-Gui {
             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
             <StackPanel Margin="0,0,26,0" VerticalAlignment="Top">
               <!--DIAL:Run-->
+              <TextBlock x:Name="RunLeft" Width="250" MinHeight="36" FontSize="13" Foreground="%Soft%" TextWrapping="Wrap" TextAlignment="Center"/>
             </StackPanel>
             <DockPanel Grid.Column="1">
               <DockPanel DockPanel.Dock="Top" MinHeight="50">
@@ -363,7 +368,7 @@ function Show-Gui {
     $global:ApexTuneMainWindow = $win
     $brush = New-Object Windows.Media.BrushConverter
     $ui = @{}
-    foreach ($n in 'Jump', 'FoundPanel', 'BtnClean', 'Pages', 'Pulse', 'NoteHead', 'BtnLang', 'LangPopup', 'LangList', 'BtnUndoPage', 'OverviewPanel', 'BtnBase', 'BaseText', 'Tiles', 'BtnPicked', 'BtnUninstall', 'BtnUninstallNone', 'Notices', 'AppTabs', 'BtnCatalog', 'BtnInstalled', 'InstalledPanel', 'LostBox', 'LostTitle', 'LostList', 'BtnLost', 'BtnLostKeep', 'DiskPage', 'DiskPanel', 'SpacePanel', 'BtnReport', 'RunReport', 'BtnInstall', 'BtnAppsClear', 'BtnUpdateAll', 'ActionBar', 'PageHint', 'BtnMore', 'MorePopup', 'GearHost', 'CleanPanel', 'BtnFilter', 'FilterPopup', 'FilterList', 'BtnStartup', 'MaintTabs', 'BtnTools', 'BtnDisks', 'Nav', 'Hint', 'Search', 'BtnAuto', 'BtnCat', 'Toolbar', 'Hub', 'UacPanel', 'SetupPanel', 'AppsPanel', 'StartupPanel', 'HelpPanel', 'BackupBox', 'HistoryBox', 'SystemBox', 'SystemText', 'AboutText', 'BtnLogs', 'BackupPanel', 'BtnSaveProfile', 'BtnLoadProfile', 'BtnNone', 'PageTitle', 'Scroll', 'Sections', 'Empty', 'BtnUndo', 'BtnApply', 'Warn', 'RunPanel', 'RunStep', 'RunStatus', 'RunWait', 'RunConsole', 'RunPause', 'RunCancel', 'RunStats', 'RunLog', 'HistoryList', 'HistoryText', 'HeadRow', 'Home', 'HomeCats', 'BaseArc', 'BaseNow', 'BaseTotal', 'BaseCap', 'RunArc', 'RunNow', 'RunTotal', 'RunCap', 'BtnChosen', 'SearchFrame', 'RunMini', 'RunMiniDot', 'RunMiniText', 'LangCode', 'BtnSetup', 'InfoPanel', 'InfoScroll', 'InfoBox', 'InfoTitle', 'InfoMarks', 'InfoPick', 'InfoPicks', 'InfoRows', 'InfoMore', 'PickTitle', 'PickText', 'RunConsoleBox', 'RunCopy', 'RunHide', 'RunHead', 'RunTime', 'RunDot', 'RunSeen', 'RunAll', 'RunScroll', 'RunList') {
+    foreach ($n in 'Jump', 'FoundPanel', 'BtnClean', 'Pages', 'Pulse', 'NoteHead', 'BtnLang', 'LangPopup', 'LangList', 'BtnUndoPage', 'OverviewPanel', 'BtnBase', 'BaseText', 'Tiles', 'BtnPicked', 'BtnUninstall', 'BtnUninstallNone', 'Notices', 'AppTabs', 'BtnCatalog', 'BtnInstalled', 'InstalledPanel', 'LostBox', 'LostTitle', 'LostList', 'BtnLost', 'BtnLostKeep', 'DiskPage', 'DiskPanel', 'SpacePanel', 'BtnReport', 'RunReport', 'BtnInstall', 'BtnAppsClear', 'BtnUpdateAll', 'ActionBar', 'PageHint', 'BtnMore', 'MorePopup', 'GearHost', 'CleanPanel', 'BtnFilter', 'FilterPopup', 'FilterList', 'BtnStartup', 'MaintTabs', 'BtnTools', 'BtnDisks', 'Nav', 'Hint', 'Search', 'BtnAuto', 'BtnCat', 'Toolbar', 'Hub', 'UacPanel', 'SetupPanel', 'AppsPanel', 'StartupPanel', 'HelpPanel', 'BackupBox', 'HistoryBox', 'SystemBox', 'SystemText', 'AboutText', 'BtnLogs', 'BackupPanel', 'BtnSaveProfile', 'BtnLoadProfile', 'BtnNone', 'PageTitle', 'Scroll', 'Sections', 'Empty', 'BtnUndo', 'BtnApply', 'Warn', 'RunPanel', 'RunStep', 'RunStatus', 'RunWait', 'RunConsole', 'RunPause', 'RunCancel', 'RunStats', 'RunLog', 'HistoryList', 'HistoryText', 'HeadRow', 'Home', 'HomeCats', 'BaseArc', 'BaseNow', 'BaseTotal', 'BaseCap', 'RunArc', 'RunNow', 'RunTotal', 'RunCap', 'BtnChosen', 'SearchFrame', 'RunMini', 'RunMiniDot', 'RunMiniText', 'LangCode', 'BtnSetup', 'InfoPanel', 'InfoScroll', 'InfoBox', 'InfoTitle', 'InfoMarks', 'InfoPick', 'InfoPicks', 'InfoRows', 'InfoMore', 'PickTitle', 'PickText', 'RunConsoleBox', 'RunCopy', 'RunHide', 'RunHead', 'RunTime', 'RunDot', 'RunSeen', 'RunAll', 'RunScroll', 'RunList', 'RunLeft', 'CheckText', 'BtnCheck') {
         $ui[$n] = $win.FindName($n)
     }
     
@@ -487,6 +492,8 @@ function Show-Gui {
     # cards
     $boxes = @{}
     $applied = @{}; $pills = @{}
+    # пункти, які перевірено в цьому вікні. Решта показує стан із минулого разу
+    $checked = @{}
     $itemByKey = @{}; foreach ($i in $Items) { $itemByKey[$i.K] = $i }
     $script:Loading = $true
     # поки $bulk.On, зміна позначок не перераховує весь екран після кожної
@@ -588,7 +595,7 @@ function Show-Gui {
         EX_GALLERY   = 'У Провіднику зникне пункт «Галерея». Самі фото лишаться на місці.'
         DV_BSOD      = 'На екрані збою Windows буде більше технічних відомостей про помилку.'
     }
-    $useless = Get-UselessTweaks
+    $useless = Get-UselessTweaks; $neverUse = $useless.Clone()
     # попередження саме для цього ПК
     $pcNotes = Get-PcNotes
     # разові дії не бувають «застосованими», тому в лічильники не входять
@@ -984,7 +991,7 @@ function Show-Gui {
         param($Key)
         $now = Read-Tweak $Key
         if ($now.State -eq 'unknown') { $unsure[$Key] = $now.Why } else { [void]$unsure.Remove($Key) }
-        if ($now.State -eq 'none') { $useless[$Key] = $now.Why }
+        if ($now.State -eq 'none') { $useless[$Key] = $now.Why } elseif (-not $neverUse.ContainsKey($Key)) { [void]$useless.Remove($Key) }
         if ($now.State -ne 'on') { return $false }
         return -not $Choices.Contains($Key) -or (Get-Pick $Key) -eq $Choices[$Key].List[0].V -or $Key -in $script:Revertable
     }
@@ -1034,7 +1041,7 @@ function Show-Gui {
             if ($script:GuiCat.Page -eq 'apps') { if ($script:AppView -eq 'installed') { 'Пошук серед установлених програм. Esc — очистити.' } elseif ($script:AppView -eq 'startup') { 'Пошук в автозавантаженні. Esc — очистити.' } else { 'Пошук у каталозі програм. Esc — очистити.' } } else { 'Пошук по всіх розділах. Esc — очистити.' }
         } elseif ($keys.Count -and -not $script:Loading) {
             $blind = @($script:GuiCat.K | Where-Object { $unsure.ContainsKey($_) }).Count
-            "Застосовано $(@($keys | Where-Object { $applied[$_] }).Count) з $($keys.Count)$(if ($blind) { "  ·  не вдалося перевірити: $blind" })"
+            "Застосовано $(@($keys | Where-Object { $applied[$_] }).Count) з $($keys.Count)$(if ($blind) { "  ·  не вдалося перевірити: $blind" })$(if ($load.On -and @($script:GuiCat.K | Where-Object { -not $checked[$_] }).Count) { '  ·  стан із минулого разу, перевіряю' })"
         } else { $script:GuiCat.H }
         $ui.PageHint.ToolTip = "$($script:GuiCat.H)`n$($ui.PageHint.Text)"
     }
@@ -1128,7 +1135,7 @@ function Show-Gui {
         foreach ($name in $views.Keys) { $ui[$name].Visibility = if ($views[$name]) { 'Visible' } else { 'Collapsed' } }
         $ui.MorePopup.IsOpen = $false
         if ($page -eq 'settings') { & $openSettings }
-        if ($page -eq 'disks') { & $checkDisks }
+        if ($page -eq 'disks' -and $moved) { & $checkDisks }
         if ($page -eq 'help') { & $showHelp }
         if ($page -eq 'clean' -and -not $script:SizesReady) { & $measure }
         & $showSections
@@ -1141,7 +1148,7 @@ function Show-Gui {
     }
     # скільки зараз займає те, що можна очистити
     $measure = {
-        $script:SizesReady = $true
+        $script:SizesReady = $true; & $dropLater 'sizes'
         Start-Background $CleanMeasure @($CleanScan.ToString(), $FolderSize.ToString(), $BinSource, (Get-CleanDirs), [string[]]@($CleanList | ForEach-Object { $_.K })) {
             param($Result)
             if (-not $Result.Count) { return }
@@ -1248,9 +1255,12 @@ function Show-Gui {
         $c = Get-Comparison @(Get-UndoRuns) $script:Boots @{ Ram = 0; Procs = 0; Up = -1 }
         $tileText['compare'].Text = if ($null -ne $c.BootWas -and $null -ne $c.BootNow) { "Запуск: $(Format-Seconds $c.BootWas) → $(Format-Seconds $c.BootNow)" } else { 'Запуск, пам''ять і процеси' }
     }
-    $readBoots = { Start-Background $BootCheck @() { param($Result) $script:Boots = @($Result); & $showCompare } @() $null 30 }
+    $boot = @{ Asked = $false; Ready = $false; Open = $false }
+    $readBoots = { if ($boot.Asked) { return }; $boot.Asked = $true; Start-Background $BootCheck @() { param($Result) $script:Boots = @($Result); $boot.Ready = $true; & $showCompare; if ($boot.Open) { $boot.Open = $false; & $openCompare } } @() $null 30 }
     $openCompare = {
         if ($script:Loading) { return }
+        # журнал запусків читається пізніше за решту: якщо вікно потрібне вже зараз, спершу дочекаємося його
+        if (-not $boot.Ready) { $boot.Open = $true; $tileText['compare'].Text = 'Читаю журнал запусків…'; & $dropLater 'boots'; & $readBoots; return }
         try { $c = Get-Comparison @(Get-UndoRuns) $script:Boots } catch { (Show-Msg "Не вдалося виміряти: $($_.Exception.GetBaseException().Message)" 'Було / стало' 'OK' 'Warning') | Out-Null; return }
         if ((Show-Comparison $c ([bool]@((Get-RestartNeed @(Get-UndoRuns)).Keys).Count)) -ne 'reset') { return }
         if ($c.Base -and (Show-Msg "Запам'ятати теперішній стан як «Було»?`n`nПопередні заміри зникнуть, а порівняння почнеться із цієї миті." 'Було / стало' 'YesNo' 'Question') -ne 'Yes') { return }
@@ -1292,7 +1302,20 @@ function Show-Gui {
         # без примусу: Windows сама скаже, якщо якась програма має незбережені дані
         if ($answer -eq 'Перезавантажити') { Start-Process shutdown.exe -ArgumentList '/r /t 0' -WindowStyle Hidden }
     })
-    $script:Changes = 0; $script:OnTweaks = $false; $load = @{ Index = -1 }
+    $script:Changes = 0; $script:OnTweaks = $false; 
+    # Queue: що ще перевірити, Need: що потрібно першим, Go: кнопка, яка на це чекає, At: коли закінчилася остання повна перевірка
+    $load = @{ On = $true; First = $true; Queue = New-Object Collections.ArrayList; Need = @(); Go = $null; Press = $null; Waited = $false; Slow = $false; Changed = $false; At = $null }
+    # перевірки, які не терміново потрібні: по одній, коли програма вільна
+    $later = New-Object Collections.ArrayList
+    $laterTimer = New-Object Windows.Threading.DispatcherTimer
+    $laterTimer.Interval = [TimeSpan]::FromMilliseconds(500)
+    $laterTimer.Add_Tick({
+        if (-not $later.Count) { $laterTimer.Stop(); return }
+        if (-not $runState.Done -or $load.On -or $BackWork.N -or (Get-Date) -lt $later[0].At) { return }
+        $next = $later[0]; $later.RemoveAt(0); & $next.Do
+    })
+    $dropLater = { param([string]$Key) foreach ($x in @($later | Where-Object { $_.K -eq $Key })) { $later.Remove($x) } }
+    $addLater = { param([string]$Key, [int]$Seconds, [scriptblock]$Do) & $dropLater $Key; [void]$later.Add(@{ K = $Key; At = (Get-Date).AddSeconds($Seconds); Do = $Do }); $laterTimer.Start() }
     # базовий набір: пункти, які радимо майже кожному. Чого перевірити не вдалося, того самі не позначаємо
     $avoid = { param($k) $useless.ContainsKey($k) -or $unsure.ContainsKey($k) -or $pcNotes.ContainsKey($k) -or ($script:IsLaptop -and $laptopNotes.ContainsKey($k)) }
     $baseKeys = { @($Items | Where-Object { $_.D -eq 1 -and $boxes.ContainsKey($_.K) -and -not (& $avoid $_.K) } | ForEach-Object { $_.K }) }
@@ -1302,18 +1325,48 @@ function Show-Gui {
         foreach ($n in $navs) { if ($n.Cat.Page -eq 'overview') { & $setBadge $n ($ui.Notices.Children.Count + [int]($lost -gt 0)) } }
         $keys = @(& $baseKeys); $ok = @($keys | Where-Object { $applied[$_] }).Count; $todo = $keys.Count - $ok
         if ($script:Loading) {
-            if ($load.Index -le 0) { $ui.BaseNow.Text = '0'; $ui.BaseTotal.Text = "/$($allKeys.Count)"; Set-Dial $ui.BaseArc 0 }
+            if (-not $checked.Count) { $ui.BaseNow.Text = '0'; $ui.BaseTotal.Text = "/$($allKeys.Count)"; Set-Dial $ui.BaseArc 0 }
             $ui.BaseCap.Text = 'перевірено'; $ui.BaseText.Text = 'Перевіряю налаштування Windows. Це займе кілька секунд.'; $ui.BtnBase.Content = 'Переглянути зміни (00)'; $ui.BtnBase.Visibility = 'Hidden'; return
         }
         $ui.BaseNow.Text = "$ok"; $ui.BaseTotal.Text = "/$($keys.Count)"; $ui.BaseCap.Text = 'базовий набір'; Set-Dial $ui.BaseArc ($ok / [Math]::Max(1, $keys.Count))
         # місце під кнопку лишається: сторінка не стрибає
         $ui.BtnBase.Visibility = if ($todo) { 'Visible' } else { 'Hidden' }
-        $ui.BtnBase.IsEnabled = $runState.Done
-        $ui.BtnBase.Content = "Переглянути зміни ($todo)"
+        $ui.BtnBase.IsEnabled = $runState.Done -and -not $load.Go
+        $ui.BtnBase.Content = if ($load.Go -eq $ui.BtnBase) { 'Перевіряю…' } else { "Переглянути зміни ($todo)" }
+        & $showCheck
         $ui.BaseText.Text = if ($todo) { 'Радимо майже кожному. Спершу побачите список, без вашої згоди нічого не зміниться.' } else { 'Базовий набір застосовано повністю. Решту вибирайте за бажанням у розділах.' }
         if ($unsure.Count) { $ui.BaseText.Text += " Не вдалося перевірити: $($unsure.Count), їх покаже фільтр у розділах." }
     }
+    # коли перевірено, скільки ще перевіряти, і кнопка «Перевірити ще раз»
+    $showCheck = {
+        $ui.CheckText.Visibility = $ui.BtnCheck.Visibility = if ($script:Loading) { 'Hidden' } else { 'Visible' }
+        if ($script:Loading) { return }
+        $ui.CheckText.Text = if (-not $load.At) { 'Показано стан, який був раніше' } elseif ($load.On) { "Показано стан, перевірений $(Format-CheckTime $load.At)" } else { "Перевірено $(Format-CheckTime $load.At)" }
+        $ui.BtnCheck.Content = if ($load.On) { "Перевіряю: $($checked.Count) з $($allKeys.Count)" } else { 'Перевірити ще раз' }
+        # під час перевірки це просто напис: сіра напівпрозора кнопка читалася б погано
+        $ui.BtnCheck.IsHitTestVisible = $ui.BtnCheck.Focusable = -not $load.On; $ui.BtnCheck.IsEnabled = $runState.Done
+        $ui.BtnCheck.Foreground = Get-Ink $(if ($load.On) { $Theme.Muted } else { $Theme.AccentText })
+    }
+    $ui.BtnCheck.Add_Click({
+        if ($load.On -or -not $runState.Done) { return }
+        $checked.Clear(); $useless.Clear(); $neverUse.Clear(); $now = Get-UselessTweaks
+        foreach ($k in $now.Keys) { $useless[$k] = $neverUse[$k] = $now[$k] }
+        $script:FeatureStateCache = $null; $script:ComputerSystemCache = $null
+        & $startCheck; & $refresh
+    })
+    # Чи можна вже діяти з цими пунктами. Якщо котрийсь показує минулий стан, перевіряємо його першим, а кнопка спрацює сама
+    $ensure = {
+        param([string[]]$Keys, $Button)
+        $need = @($Keys | Where-Object { $_ -and -not $checked[$_] })
+        if (-not $need.Count) { return $true }
+        $load.Need = $need; $load.Go = $Button
+        foreach ($k in $need) { $load.Queue.Remove($k); $load.Queue.Insert(0, $k) }
+        & $refresh | Out-Null
+        return $false
+    }
     $ui.BtnBase.Add_Click({
+        $picked = @($boxes.Keys | Where-Object { [bool]$boxes[$_].IsChecked -ne [bool]$applied[$_] })
+        if (-not (& $ensure (@($Items | Where-Object { $_.D -eq 1 -and $boxes.ContainsKey($_.K) } | ForEach-Object { $_.K }) + $picked) $ui.BtnBase)) { return }
         $bulk.On = $true
         $new = @(& $baseKeys | Where-Object { -not $applied[$_] -and -not $boxes[$_].IsChecked })
         foreach ($k in $new) { $boxes[$k].IsChecked = $true }
@@ -1406,9 +1459,18 @@ function Show-Gui {
         $pc.Button.ToolTip = $full -join "`n"
         [Windows.Automation.AutomationProperties]::SetName($pc.Button, $full -join '. ')
     }
-    $checkPc = { Start-Background $PcCheck @() { param($Result) if ($Result.Count) { $script:PcInfo = $Result[0] }; & $showPc } }
+    $checkPc = { Start-Background $PcCheck @() { param($Result) if ($Result.Count) { $script:PcInfo = $Result[0] }; & $showPc; & $keepState } @() $null 60 }
     & $showPc
+    # вільне місце на системному диску Windows каже миттєво
+    $showFree = {
+        try {
+            $d = New-Object IO.DriveInfo $env:SystemDrive
+            $tileText['disk'].Text = "$env:SystemDrive вільно $(Format-Size $d.AvailableFreeSpace) з $(Format-Size $d.TotalSize)"
+            if ($script:PcInfo) { $script:PcInfo.Free = $d.AvailableFreeSpace }
+        } catch { }
+    }
     $checkDisks = {
+        & $dropLater 'disks'
         Start-Background $DiskCheck @() {
             param($Result)
             $script:DiskData = $Result
@@ -1427,7 +1489,7 @@ function Show-Gui {
                 & $showNotice "disk$n" "⚠ $text" $Theme.Warn $null { & $goPage 'Інструменти' 'disks' }
                 $n++
             }
-        }
+        } @() $null 90
     }
     [void]$ui.DiskPanel.Children.Add((New-Text 'Перевіряю диски…' $Theme.Muted 13))
     # налаштування, які діяли минулого разу, а тепер ні
@@ -1440,6 +1502,12 @@ function Show-Gui {
         $ui.LostTitle.Text = if ($script:LostUpdated) { "Після оновлення Windows перестали діяти налаштування: $($script:Lost.Count)" } else { "Перестали діяти налаштування: $($script:Lost.Count). Їх могла змінити Windows, інша програма або ви самі." }
         $ui.LostBox.Visibility = if ($script:Lost.Count) { 'Visible' } else { 'Collapsed' }
         & $showOverview
+    }
+    # для наступного запуску: він покаже цей стан одразу
+    $keepState = {
+        if ($script:Loading -or -not $load.At) { return }
+        $odd = @{}; foreach ($k in $useless.Keys) { if (-not $neverUse.ContainsKey($k)) { $odd[$k] = $useless[$k] } }
+        Save-LastState @{ At = $load.At; Applied = @($applied.Keys | Where-Object { $applied[$_] }); Unsure = $unsure; Useless = $odd; Picks = Get-PicksFor $allKeys; Laptop = $script:IsLaptop; Pc = $script:PcInfo }
     }
     # чого цього разу не вдалося перевірити, те пам'ятаємо таким, як було
     $rememberState = { Save-TweakState (@($applied.Keys | Where-Object { $applied[$_] }) + @($script:Lost) + @($script:Held | Where-Object { $unsure.ContainsKey($_) })) }
@@ -1806,7 +1874,7 @@ function Show-Gui {
         }
         $total = @($boxes.Keys | Where-Object { $boxes[$_].IsChecked -and -not $applied[$_] }).Count
         $back = @($applied.Keys | Where-Object { $applied[$_] -and -not $boxes[$_].IsChecked }).Count
-        $ui.BtnApply.Content = if ($total -and $back) { "Застосувати ($total) · відкотити ($back)" } elseif ($back) { "Відкотити ($back)" } elseif ($total) { "Застосувати ($total)" } else { 'Застосувати' }
+        $ui.BtnApply.Content = if ($load.Go) { 'Перевіряю вибране…' } elseif ($total -and $back) { "Застосувати ($total) · відкотити ($back)" } elseif ($back) { "Відкотити ($back)" } elseif ($total) { "Застосувати ($total)" } else { 'Застосувати' }
         $script:Changes = $total + $back
         $ui.BtnPicked.IsEnabled = $script:Changes -or $script:OnlyPicked
         $ui.PickTitle.Text = if ($script:Changes) { "Вибрано: $script:Changes" } else { 'Ще нічого не вибрано' }
@@ -1814,7 +1882,7 @@ function Show-Gui {
         & $showChosen
         & $showOverview
         $idle = $runState.Done -and -not $script:Loading
-        $ui.BtnApply.IsEnabled = $idle -and ($total + $back) -gt 0
+        $ui.BtnApply.IsEnabled = $idle -and -not $load.Go -and ($total + $back) -gt 0
         $ui.BtnNone.IsEnabled = $idle -and $total -gt 0
         $doneAll = @($applied.Keys | Where-Object { $applied[$_] }).Count
         $hideDone.IsEnabled = $doneAll -or $script:HideDone
@@ -1895,7 +1963,7 @@ function Show-Gui {
             $script:Carry = @{
                 Spot = $ui.Scroll.VerticalOffset; AppView = $script:AppView; MaintView = $script:MaintView
                 Page = [array]::IndexOf(@($navs | ForEach-Object { $_.Button.IsChecked }), $true)
-                Applied = @($applied.Keys | Where-Object { $applied[$_] }); Again = @(@($unsure.Keys) + @($useless.Keys)); Checked = @($boxes.Keys | Where-Object { $boxes[$_].IsChecked })
+                Applied = @($applied.Keys | Where-Object { $applied[$_] }); At = $load.At; Full = -not $load.On; Again = @(@($unsure.Keys) + @($useless.Keys) + @($allKeys | Where-Object { -not $checked[$_] }) | Select-Object -Unique); Checked = @($boxes.Keys | Where-Object { $boxes[$_].IsChecked })
             }
             $script:NextLanguage = $this.Tag
             $win.Close()
@@ -1998,6 +2066,9 @@ function Show-Gui {
         & $showStats
         $ui.RunReport.Visibility = 'Collapsed'
         & $showConsole $false
+        # заміри минулих запусків: за ними рухається шкала й рахується «Залишилося»
+        $runState.Times = Read-StepTimes; $runState.Took = New-Object Collections.ArrayList; $runState.Part = 0.0; $runState.Share = $runState.Raw = $runState.Base = $runState.From = 0.0; $runState.Began = $null; $runState.StepOn = $false
+        Start-TaskbarFlash $win -Stop | Out-Null
         & $planRun $job
         if ($job.Action -eq 'setup') { foreach ($k in $job.Setup) { & $setStep $k 'wait' 0 '' } }
         $runState.Since = $runState.StepSince = $runState.LastWord = Get-Date; $runState.Stopping = $false; $ui.RunWait.Visibility = 'Hidden'; $runState.Log.Clear()
@@ -2005,7 +2076,7 @@ function Show-Gui {
         $ui.RunPause.Content = 'Пауза'; $ui.RunPause.IsEnabled = $true
         $ui.RunCancel.IsEnabled = $true; $ui.RunCancel.Content = 'Зупинити'; $ui.RunCancel.Background = $brush.ConvertFromString($Theme.BadButton)
         $ui.RunPause.Visibility = $ui.RunHide.Visibility = $ui.RunMini.Visibility = 'Visible'
-        & $lockUi $true; & $showDial 0; & $showWait; & $beat $true; & $openRun
+        Set-Dial $ui.RunArc 0; & $lockUi $true; & $showDial; & $showWait; & $beat $true; & $openRun
     }
     # вікно впало, а робота триває: показуємо її далі. $true: таке завдання знайдено
     $attachJob = {
@@ -2042,7 +2113,7 @@ function Show-Gui {
             $job.Picks = @{} + $script:Picks
             # стан решти пунктів вікно вже знає: фоновий процес перечитає лише вибрані
             $job.Known = @{}
-            foreach ($k in $applied.Keys) { $job.Known[$k] = if ($unsure.ContainsKey($k)) { 'unknown' } elseif ($applied[$k]) { 'on' } else { 'off' } }
+            foreach ($k in $checked.Keys) { $job.Known[$k] = if ($unsure.ContainsKey($k)) { 'unknown' } elseif ($applied[$k]) { 'on' } else { 'off' } }
         }
         # перше застосування: стан «Було» для порівняння
         if ($job.Action -eq 'apply' -and (& $needPoint $job.Sel)) { Save-Baseline }
@@ -2058,7 +2129,7 @@ function Show-Gui {
             $runState.Done = $true
             $ui.RunStatus.Text = 'Не вдалося запустити фонове завдання'
             & $appendConsole $_.Exception.Message 'error'
-            & $lockUi $false; & $endRun 'Не вдалося запустити фонове завдання' 'fail'; & $openRun
+            & $lockUi $false; & $endRun 'Не вдалося запустити фонове завдання' 'fail'; & $quietBar; & $openRun
         }
     }
     $appendConsole = {
@@ -2111,13 +2182,15 @@ function Show-Gui {
     $rowLook = @{ wait = @{ S = '○'; C = $Theme.Faint; T = $Theme.Muted }; run = @{ S = '▸'; C = $Theme.Accent; T = $Theme.Text }; ok = @{ S = '✓'; C = $Theme.Accent; T = $Theme.Soft }; warn = @{ S = '!'; C = $Theme.Warn; T = $Theme.Soft }; fail = @{ S = '✕'; C = $Theme.Bad; T = $Theme.Soft }; skip = @{ S = '–'; C = $Theme.Faint; T = $Theme.Muted } }
     $setRow = {
         param($Row, [string]$State, [string]$Time = '')
-        $look = $rowLook[$State]; $Row.State = $State
+        $look = $rowLook[$State]; $Row.State = $State; $Row.Over = $State -notin 'wait', 'run'; $Row.Now = $State -eq 'run'
         $Row.Sign.Text = $look.S; $Row.Sign.Foreground = Get-Ink $look.C; $Row.Label.Foreground = Get-Ink $look.T
         $Row.Time.Text = $Time; $Row.Box.Background = Get-Ink $(if ($State -eq 'run') { $Theme.AccentPick } else { 'Transparent' })
         if ($State -eq 'run') { $Row.Box.BringIntoView() }
     }
     $addRow = {
-        param([string]$Name, [int]$At = -1)
+        param([string]$Name, [int]$At = -1, [string]$Key = '', [long]$Bytes = 0)
+        # кроки, про які дізналися вже під час роботи, впізнаємо за назвою
+        if (-not $Key) { $Key = "$($runState.Action)|$Name" }
         $box = New-Object Windows.Controls.Border; $box.CornerRadius = '8'; $box.Padding = '12,6'
         $line = New-Object Windows.Controls.DockPanel
         $sign = New-Text '' $Theme.Faint 14; $sign.Width = 24
@@ -2125,7 +2198,8 @@ function Show-Gui {
         $label = New-Text ($Name -replace '\s*\[[^\]]+\]\s*$', '') $Theme.Muted 13; $label.TextWrapping = 'NoWrap'; $label.TextTrimming = 'CharacterEllipsis'; $label.VerticalAlignment = 'Center'
         foreach ($x in $sign, $time, $label) { [void]$line.Children.Add($x) }
         $box.Child = $line
-        $row = @{ Name = $Name; State = ''; Box = $box; Sign = $sign; Label = $label; Time = $time }
+        $row = @{ Name = $Name; State = ''; Box = $box; Sign = $sign; Label = $label; Time = $time; Key = $Key; Bytes = $Bytes; Guess = 1.0; Known = $false; Took = 0.0; Over = $false; Now = $false }
+        $guess = Get-StepGuess $runState.Times $Key $Bytes; $row.Guess = $guess.Sec; $row.Known = $guess.Known
         if ($At -lt 0 -or $At -ge $runState.Rows.Count) { [void]$runState.Rows.Add($row); [void]$ui.RunList.Children.Add($box) } else { $runState.Rows.Insert($At, $row); $ui.RunList.Children.Insert($At, $box) }
         & $setRow $row 'wait'
         $row
@@ -2134,14 +2208,14 @@ function Show-Gui {
     $planRun = {
         param($Job)
         $runState.Rows.Clear(); $ui.RunList.Children.Clear(); $runState.StepDone = 0; $runState.StepTotal = 0
-        $names = switch ($Job.Action) {
-            'apply'   { if ($Job.Point) { 'Точка відновлення Windows' }; foreach ($k in $Job.Revert) { if ($itemByKey[$k]) { $itemByKey[$k].Q } }; foreach ($i in $Items) { if ($i.K -in $Job.Sel) { $i.Q } } }
-            'revert'  { foreach ($k in $Job.Revert) { if ($itemByKey[$k]) { $itemByKey[$k].Q } } }
-            'clean'   { foreach ($c in $CleanList) { if ($c.K -in $Job.Clean) { $c.T } } }
-            'setup'   { foreach ($s in $SetupSteps) { if ($s.K -in $Job.Setup) { $s.T } } }
-            { $_ -in 'install', 'update' } { foreach ($a in $script:AppList) { if ($a.Id -in $Job.Install) { $a.Name } } }
+        $plan = switch ($Job.Action) {
+            'apply'   { if ($Job.Point) { @{ N = 'Точка відновлення Windows'; K = 'tweak|POINT' } }; foreach ($k in $Job.Revert) { if ($itemByKey[$k]) { @{ N = $itemByKey[$k].Q; K = "back|$k" } } }; foreach ($i in $Items) { if ($i.K -in $Job.Sel) { @{ N = $i.Q; K = "tweak|$($i.K)" } } } }
+            'revert'  { foreach ($k in $Job.Revert) { if ($itemByKey[$k]) { @{ N = $itemByKey[$k].Q; K = "back|$k" } } } }
+            'clean'   { foreach ($c in $CleanList) { if ($c.K -in $Job.Clean) { @{ N = $c.T; K = "clean|$($c.K)"; B = [long]$script:CleanRows[$c.K].Size } } } }
+            'setup'   { foreach ($s in $SetupSteps) { if ($s.K -in $Job.Setup) { @{ N = $s.T; K = "setup|$($s.K)" } } } }
+            { $_ -in 'install', 'update' } { foreach ($a in $script:AppList) { if ($a.Id -in $Job.Install) { @{ N = $a.Name; K = "$($Job.Action)|$($a.Id)" } } } }
         }
-        foreach ($n in $names) { $null = & $addRow (([string]$n -replace '\s+', ' ').Trim()) }
+        foreach ($p in $plan) { $null = & $addRow (([string]$p.N -replace '\s+', ' ').Trim()) -1 $p.K ([long]$p.B) }
         $runState.Known = $runState.Rows.Count
     }
     $sameName = { param([string]$A, [string]$B) ($A -replace '\s*\[[^\]]+\]\s*$', '') -eq ($B -replace '\s*\[[^\]]+\]\s*$', '') }
@@ -2156,16 +2230,38 @@ function Show-Gui {
         }
         & $addRow $Name $free
     }
-    # $Part: частка поточного пункту, якщо вона відома (0..100)
+    # лічильник показує завершені пункти, а шкала рухається й посередині пункту: Get-RunShare знає, скільки він зазвичай триває
     $showDial = {
-        param([double]$Part)
-        $over = @($runState.Rows | Where-Object { $_.State -notin 'wait', 'run' }).Count
+        $over = @($runState.Rows | Where-Object { $_.Over }).Count
         # точка відновлення, відкат і застосування рахують кроки окремо, а список спільний
         $done, $all = if ($runState.Known) { $over, $runState.Rows.Count } else { $runState.StepDone, [Math]::Max($runState.StepTotal, $runState.Rows.Count) }
         $runState.Over = $done; $runState.Sum = $all
         $ui.RunNow.Text = "$done"; $ui.RunTotal.Text = if ($all) { "/$all" } else { '' }; $ui.RunCap.Text = 'виконано'
-        Set-Dial $ui.RunArc $(if ($all) { ($done + $Part / 100) / $all } else { 0 })
+        & $moveDial
     }
+    $moveDial = {
+        if ($runState.Done) { return }
+        $now = if ($runState.Paused) { $runState.PausedAt } else { Get-Date }
+        $spent = [Math]::Max(0.0, ($now - $runState.StepSince).TotalSeconds); $more = [Math]::Max(0, $runState.Sum - $runState.Rows.Count); $wait = Get-StepGuess $runState.Times "start|$($runState.Action)"
+        $share = if (-not $runState.Began) {
+            # фоновий процес ще запускається: шкала вже рушає
+            $rest = 0.0; foreach ($x in $runState.Rows) { $rest += $x.Guess }
+            0.5 * $wait.Sec * (Get-StepPart $spent $wait.Sec) / ($wait.Sec + $rest)
+        } else { Get-RunShare $runState.Rows $(if ($runState.StepOn) { $spent } else { 0 }) $runState.Part $more $runState.Began }
+        # назад шкала не йде ніколи: коли роботи раптом більшає, решта шляху просто довша, без зупинки
+        if ($share -lt $runState.Raw) { $runState.Base = $runState.Share; $runState.From = $share }
+        $runState.Raw = $share
+        $runState.Share = [Math]::Max([double]$runState.Share, $runState.Base + (1.0 - $runState.Base) * ($share - $runState.From) / (1.0 - $runState.From))
+        Set-Dial $ui.RunArc $runState.Share 700
+        Set-TaskbarBar $win $(if ($runState.Errors) { 'Error' } elseif ($runState.Paused) { 'Paused' } else { 'Normal' }) $runState.Share
+        $left = if ($runState.Began -and $runState.StepOn) { Get-TimeLeft $runState.Rows $spent $runState.Part $more } else { -3.0 }
+        # між пунктами минає мить: лишаємо попередній напис
+        if ($left -eq -3 -and $runState.Began) { return }
+        $runState.Left = if ($left -ge 0 -and -not $runState.Paused -and -not $runState.Stopping) { Format-TimeLeft $left } else { '' }
+        $ui.RunLeft.Text = if ($runState.Paused -or $runState.Stopping -or -not $runState.Began) { '' } elseif ($runState.Left) { "Залишилося: $($runState.Left)" } elseif ($left -eq -2) { 'Цей пункт триває довше, ніж зазвичай' } else { 'Скільки чекати, буде видно з наступного разу' }
+    }
+    # значок на панелі завдань показує підсумок, доки людина його не побачила
+    $quietBar = { Set-TaskbarBar $win 'None'; Start-TaskbarFlash $win -Stop | Out-Null }
     # години: скільки триває пункт, коли Windows востаннє щось відповіла і скільки пройшло всього
     $showWait = {
         $now = if ($runState.Paused) { $runState.PausedAt } else { Get-Date }
@@ -2174,8 +2270,9 @@ function Show-Gui {
         $ui.RunAll.Text = & $clock ($now - $runState.Since).TotalSeconds
         $ui.RunSeen.Text = if ($runState.Paused) { 'пауза' } elseif ($quiet -lt 4) { 'щойно' } elseif ($quiet -lt 60) { "$([int][Math]::Floor($quiet)) с тому" } else { "$(& $clock $quiet) тому" }
         $ui.RunSeen.Foreground = Get-Ink $(if ($slowly) { $Theme.Warn } else { $Theme.Text })
+        & $moveDial
         & $beat (-not $runState.Paused) $(if ($runState.Paused) { $Theme.Edge } elseif ($slowly) { $Theme.Warn } else { $Theme.Accent })
-        $ui.RunMiniText.Text = "$(if ($runState.Sum) { "$($runState.Over) із $($runState.Sum)  ·  " })$($ui.RunAll.Text)"
+        $ui.RunMiniText.Text = "$(if ($runState.Sum) { "$($runState.Over) із $($runState.Sum)  ·  " })$($ui.RunAll.Text)$(if ($runState.Left) { "  ·  $($runState.Left)" })"
         # місце під цей рядок є завжди: вікно не стрибає
         $text = if ($runState.Stopping) { 'Зупиню після цього кроку. Не вимикайте ПК.' } elseif ($slowly) { 'Windows довго мовчить, але крок ще виконується. Не вимикайте ПК.' } else { '' }
         $ui.RunWait.Text = $text; $ui.RunWait.Visibility = if ($text) { 'Visible' } else { 'Hidden' }
@@ -2187,6 +2284,7 @@ function Show-Gui {
         param([string]$Short, [string]$Kind = 'ok')
         & $beat $false $(switch ($Kind) { 'fail' { $Theme.Bad } 'warn' { $Theme.Warn } default { $Theme.Accent } })
         foreach ($row in $runState.Rows) { if ($row.State -eq 'run') { & $setRow $row $(if ($Kind -eq 'ok') { 'ok' } else { 'warn' }) } elseif ($row.State -eq 'wait') { & $setRow $row 'skip' 'не виконувалося' } }
+        $ui.RunLeft.Text = $runState.Left = ''
         $ui.RunHead.Text = 'Роботу завершено'; $ui.RunWait.Visibility = 'Hidden'; $ui.RunSeen.Text = $ui.RunTime.Text = '—'; $ui.RunSeen.Foreground = Get-Ink $Theme.Text
         $ui.RunPause.Visibility = $ui.RunHide.Visibility = 'Collapsed'
         $ui.RunCancel.IsEnabled = $true; $ui.RunCancel.Content = 'Закрити'; $ui.RunCancel.Background = $brush.ConvertFromString($Theme.Raised)
@@ -2219,7 +2317,8 @@ function Show-Gui {
                         $ask = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($askData)) | ConvertFrom-Json
                         $ui.RunStatus.Text = 'Очікую вашої відповіді'
                         if ($win.WindowState -eq 'Minimized') { $win.WindowState = 'Normal' }
-                        [void]$win.Activate()
+                        # Windows не завжди дозволяє вийти на передній план: тоді блимне значок
+                        if (-not $win.Activate()) { Start-TaskbarFlash $win | Out-Null }
                         $answer = if ($ask.Buttons -eq 'Reg') { [string](Show-RegPreview @([string]$ask.Text -split "`n")) } else { [string](Show-Msg ([string]$ask.Text) ([string]$ask.Title) ([string]$ask.Buttons) ([string]$ask.Icon)) }
                     } catch { & $appendConsole "Не вдалося показати запитання: $($_.Exception.Message)" 'error' }
                     $ui.RunStatus.Text = $statusBefore; & $skipTime ((Get-Date) - $asked)
@@ -2240,7 +2339,14 @@ function Show-Gui {
                     $took = if ($took -lt 60) { '{0:0.0} с' -f $took } else { & $clock $took }
                     # скільки тривали кроки без вікна, невідомо
                     if ($runState.Replay) { $took = '' }
-                    $runState.StepSince = Get-Date
+                    $sec = ((Get-Date) - $runState.StepSince).TotalSeconds
+                    if ($phase -eq 'RUN') {
+                        if (-not $runState.Began) {
+                            $runState.Began = [Math]::Max(0.1, $sec)
+                            if (-not $runState.Replay) { [void]$runState.Took.Add(@{ K = "start|$($runState.Action)"; S = $sec; B = 0 }) }
+                        }
+                    } else { $row.Took = $sec }
+                    $runState.StepSince = Get-Date; $runState.Part = 0.0; $runState.StepOn = $phase -eq 'RUN'
                     if ($phase -eq 'RUN') {
                         $runState.StepErrorsStart = $runState.Errors
                         $runState.StepWarningsStart = $runState.Warning
@@ -2254,18 +2360,20 @@ function Show-Gui {
                         & $appendConsole "! $name — завершено з попередженнями" 'warning'
                     } else {
                         $runState.Success++; & $setRow $row 'ok' $took
+                        # невдалі й зупинені кроки не скажуть, скільки чекати наступного разу
+                        if (-not $runState.Replay -and -not $runState.Stopping) { [void]$runState.Took.Add(@{ K = $row.Key; S = $sec; B = $row.Bytes }) }
                         & $appendConsole "✓ $name$(if ($took) { "  ·  $took" })" 'success'
                     }
                     # лічильник рахує завершені кроки, а не рядки журналу
-                    & $showStats; & $showDial 0
+                    & $showStats; & $showDial
                 } elseif ($line -match '^##S\|([A-Z]+)\|([a-z]+)\|(\d+)\|(.*)$') {
                     $stepKey, $state, $part, $about = $Matches[1], $Matches[2], [int]$Matches[3], $Matches[4]
                     & $setStep $stepKey $state $part $about
-                    if ($state -eq 'run' -and $runState.StepTotal) { & $showDial $part; if ($about) { $ui.RunStatus.Text = $about } }
+                    if ($state -eq 'run' -and $runState.StepTotal) { $runState.Part = [double]$part; & $showDial; if ($about) { $ui.RunStatus.Text = $about } }
                 } elseif ($line -match '^##W\|(\d+)\|(.*)$') {
                     # завантаження поза кроками «Після інсталяції»
                     $ui.RunStatus.Text = $Matches[2]
-                    if ($runState.StepTotal) { & $showDial ([int]$Matches[1]) }
+                    $runState.Part = [double]$Matches[1]; if ($runState.StepTotal) { & $showDial }
                 } elseif ($line -match '^##R\|([A-Za-z0-9+/=]+)$') {
                     # окремий крок: у PowerShell 5.1 ConvertFrom-Json віддає масив одним об'єктом
                     $parsed = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Matches[1])) | ConvertFrom-Json
@@ -2350,8 +2458,12 @@ function Show-Gui {
         } elseif ($runState.Action -eq 'cleanup' -and -not $realErr) { $ui.RunStatus.Text = "Папки та ярлики лежать у Кошику.$(if ($script:NotRemoved) { " Не видалено: $script:NotRemoved." })" }
         $kind = if ($realErr -gt 0) { 'fail' } elseif ($cancelled -or $runState.StepWarn) { 'warn' } else { 'ok' }
         & $endRun $(if ($cancelled) { 'Зупинено' } elseif ($realErr -gt 0) { 'Є помилки' } else { "Готово  ·  $($ui.RunAll.Text)" }) $kind
-        & $showDial 0
-        if (-not $cancelled -and -not $realErr) { Set-Dial $ui.RunArc 1 }
+        & $showDial
+        if (-not $cancelled -and -not $realErr) { $runState.Share = 1.0; Set-Dial $ui.RunArc 1 400 }
+        Save-StepTimes $runState.Times $runState.Took
+        # людина в іншому вікні: значок блимне й покаже підсумок, червоний після помилки
+        Set-TaskbarBar $win $(if ($realErr) { 'Error' } elseif ($cancelled) { 'Paused' } else { 'Normal' }) $(if ($realErr) { 1.0 } else { $runState.Share })
+        Start-TaskbarFlash $win | Out-Null
         if ($realErr -gt 0) { & $showConsole $true }
         if ($realErr -gt 0) { $ui.RunReport.Visibility = 'Visible' }
         & $lockUi $false
@@ -2360,10 +2472,18 @@ function Show-Gui {
             # ці компоненти Windows остаточно вимкне перезавантаження, а старий стан лежить у кеші
             $boot = @($runState.Summary | Where-Object { $_.State -eq 'boot' } | ForEach-Object { $_.Id })
             if ($script:FeatureStateCache) { if ('HD_SMB1' -in $boot) { $script:FeatureStateCache['SMB1Protocol'] = 'DisablePending' }; if ('PR_RECALL' -in $boot) { $script:FeatureStateCache['Recall'] = 'DisablePending' } }
+            if ($script:FeatureStateCache) { foreach ($r in @($runState.Summary | Where-Object { $_.State -in 'back', 'backboot' })) { if ($r.Id -eq 'HD_SMB1') { $script:FeatureStateCache['SMB1Protocol'] = 'EnablePending' } elseif ($r.Id -eq 'PR_RECALL') { $script:FeatureStateCache['Recall'] = 'EnablePending' } } }
+            # зняті позначки: ці пункти відкочено разом із застосуванням інших
+            foreach ($k in @($runState.Job.Revert)) {
+                if (-not $k -or -not $boxes[$k]) { continue }
+                $checked[$k] = $true
+                if ($Choices.Contains($k)) { [void](& $syncPick $k) }
+                $applied[$k] = [bool](& $isOn $k)
+            }
             # «ok»: фоновий процес щойно перечитав пункт і побачив зміну. Удруге не питаємо, щоб вікно не завмирало
             $sure = @($runState.Summary | Where-Object { $_.State -eq 'ok' -and $_.Id -notin $OneShot -and $_.Id -ne 'APPS' -and -not $Choices.Contains([string]$_.Id) } | ForEach-Object { [string]$_.Id })
             foreach ($k in $boxes.Keys) {
-                if (-not $boxes[$k].IsChecked -or $applied[$k]) { continue }
+                if (-not $boxes[$k].IsChecked -or $applied[$k] -or -not $checked[$k]) { continue }
                 if ($k -in $sure -and -not $useless.ContainsKey($k)) { $applied[$k] = $true; [void]$unsure.Remove($k); continue }
                 if ((& $isOn $k) -or ($k -in $boot -and $k -in $LateItems)) { $applied[$k] = $true }
                 elseif ($Choices.Contains($k) -and (Test-Applied $k)) { $bulk.On = $true; $boxes[$k].IsChecked = $false; $bulk.On = $false }
@@ -2378,6 +2498,7 @@ function Show-Gui {
             $bulk.On = $true
             foreach ($k in $boxes.Keys) {
                 if ($k -in $SlowKeys -and $k -notin $touched) { $boxes[$k].IsChecked = [bool]$applied[$k]; continue }
+                $checked[$k] = $true
                 if ($Choices.Contains($k) -and -not (& $syncPick $k)) { & $setPick $k $Choices[$k].List[0].V }
                 $applied[$k] = [bool](& $isOn $k)
                 $boxes[$k].IsChecked = [bool]$applied[$k]
@@ -2407,13 +2528,14 @@ function Show-Gui {
             & $showLost; & $rememberState; & $showPulse
             if ($script:OnlyPicked) { $script:OnlyPicked = $false; & $filter }
         }
-        if ($runState.Action -in 'clean', 'winsxs') { & $measure; & $checkDisks }
+        if ($runState.Action -in 'clean', 'winsxs') { & $showFree; & $measure; & $addLater 'disks' 1 $checkDisks }
         if ($runState.Action -in 'install', 'update', 'updateall', 'uninstall', 'cleanup') {
             Start-AppStatus
             $script:InstalledReady = $false
             if ($script:GuiCat.Page -eq 'apps') { & $filter }
         }
         if ($left.Count) {
+            & $quietBar
             $batch = @(foreach ($g in $left) {
                 $chosen = @(Show-Leftovers $g.Name @($g.Items))
                 if ($chosen.Count) { @{ App = $g.App; Items = $chosen } }
@@ -2431,6 +2553,7 @@ function Show-Gui {
                 $text += if ($runState.Job.Folder -like "$env:SystemDrive*") { 'Вона лежить на системному диску. Перенесіть цю папку на флешку або інший диск, інакше після перевстановлення Windows її не буде.' } else { 'На новій Windows запустіть із цієї папки Start.bat, відкрийте «Інструменти», «Після інсталяції» і натисніть «Повернути драйвери».' }
                 if ((Show-Msg $text 'Копія драйверів' 'Choice:Показати папку!Закрити' 'Information') -eq 'Показати папку') { Start-Process explorer.exe "/select,`"$saved`"" }
             }
+            & $quietBar
         } elseif ($runState.Summary) {
             $job = $runState.Job
             # твіки повторюємо і після зауважень, програми лише після помилок і скасування
@@ -2440,9 +2563,11 @@ function Show-Gui {
             $fresh = if ($job.Action -eq 'apply') { @($runState.Summary | Where-Object { $_.State -in 'ok', 'boot', 'warn' -and $applied[$_.Id] -and $_.Id -in $script:Revertable } | ForEach-Object { $_.Id }) } else { @() }
             $fixed = $job.Action -eq 'fixupdate'
             if ($fixed -or $job.Action -eq 'winsxs') { $again = @() }
+            & $keepState
             # підсумок з'являється сам, навіть якщо вікно виконання згорнуто
             & $hideRun
             $next = Show-Summary $runState.Summary $again.Count $cancelled $fresh.Count $(if ($fixed) { 'Перевірити оновлення' }) -NoBoot:($job.Action -in 'clean', 'winsxs', 'edgeback')
+            & $quietBar
             if ($next -eq 'extra') { Start-Process explorer.exe 'ms-settings:windowsupdate' }
             if ($next -eq 'undo') {
                 # лише цей запуск: старіші записи тих самих пунктів лишаються в історії
@@ -2468,7 +2593,7 @@ function Show-Gui {
         else { $null = New-Item "$($runState.File).pause" -ItemType File -Force; $runState.Paused = $true; $runState.PausedAt = Get-Date; $this.Content = 'Продовжити'; $ui.RunStatus.Text = 'Виконання призупинено' }
     })
     $ui.RunCancel.Add_Click({
-        if ($runState.Done) { & $hideRun; return }
+        if ($runState.Done) { & $hideRun; & $quietBar; return }
         $null = New-Item "$($runState.File).cancel" -ItemType File -Force; $this.IsEnabled = $false; $this.Content = 'Зупиняю…'
         $runState.Stopping = $true; & $showWait
     })
@@ -2647,7 +2772,9 @@ function Show-Gui {
     }
     $ui.BtnApply.Add_Click({
         $sel = @($boxes.Keys | Where-Object { $boxes[$_].IsChecked -and -not $applied[$_] }); $back = @($applied.Keys | Where-Object { $applied[$_] -and -not $boxes[$_].IsChecked })
-        if (-not $sel.Count -and -not $back.Count) { (Show-Msg ('Нічого не вибрано для застосування або відкату.') ('ApexTune') ('OK') ('Information')) | Out-Null; return }
+        $waited = $load.Waited; $load.Waited = $false
+        if (-not (& $ensure ($sel + $back) $ui.BtnApply)) { return }
+        if (-not $sel.Count -and -not $back.Count) { (Show-Msg $(if ($waited) { 'Перевірено: у Windows усе вибране вже так, як ви хотіли. Змінювати нічого.' } else { 'Нічого не вибрано для застосування або відкату.' }) ('ApexTune') ('OK') ('Information')) | Out-Null; return }
         $apps = @()
         if ('APPS' -in $sel) {
             $apps = Show-AppPicker @(Get-BundledApps)
@@ -2681,54 +2808,117 @@ function Show-Gui {
     $script:GuiCat = $navs[$startPage].Cat
     if ($script:Carry) { $spot.Seen[[string](& $viewName)] = $script:Carry.Spot }
     $navs[$startPage].Button.IsChecked = $true
+    # Стан із минулого разу видно одразу, а Windows перевіряється у фоні. Без нього (перший запуск) пункти чекають на перевірку
+    $seen = if ($script:Carry) { $script:Carry } else { Read-LastState $allKeys }
+    if ($seen) {
+        $script:Loading = $false; $load.At = $seen.At
+        if (-not $script:Carry) {
+            foreach ($k in $seen.Unsure.Keys) { $unsure[$k] = $seen.Unsure[$k] }
+            foreach ($k in $seen.Useless.Keys) { $useless[$k] = $seen.Useless[$k] }
+            $picks = Read-Picks $seen.Picks
+            foreach ($k in $picks.Keys) { & $setPick $k $picks[$k] }
+            $script:IsLaptop = $seen.Laptop
+            if ($seen.Pc -and -not $script:PcInfo) { $script:PcInfo = $seen.Pc; & $showFree; & $showPc }
+        }
+        if ($script:IsLaptop) { foreach ($n in $noteBlocks.Values) { $n.Visibility = 'Visible' } }
+        $bulk.On = $true
+        foreach ($k in $allKeys) {
+            $applied[$k] = $k -in $seen.Applied
+            $boxes[$k].IsChecked = if ($script:Carry) { $k -in $script:Carry.Checked } else { $applied[$k] }
+            if ($script:Carry -and $k -notin $script:Carry.Again) { $checked[$k] = $true }
+        }
+        $bulk.On = $false
+    }
     & $filter
     & $refresh
-
-    # Вікно показується одразу, а стан пунктів перевіряється по одному вже після цього
-    $lockNames = 'BtnLang', 'BtnUndoPage', 'BtnAuto', 'BtnCat', 'BtnNone', 'BtnFilter', 'BtnMore', 'CleanPanel', 'BtnApply', 'BtnUndo', 'Hub', 'BtnInstall', 'BtnUpdateAll', 'AppsPanel', 'InstalledPanel', 'SetupPanel', 'HelpPanel'
+    # імпорт звіряється з усіма пунктами одразу, тому чекає на кінець перевірки
+    $lockNames = if ($seen) { 'BtnMore', 'BackupPanel' } else { 'BtnLang', 'BtnUndoPage', 'BtnAuto', 'BtnCat', 'BtnNone', 'BtnFilter', 'BtnMore', 'CleanPanel', 'BtnApply', 'BtnUndo', 'Hub', 'BtnInstall', 'BtnUpdateAll', 'AppsPanel', 'InstalledPanel', 'SetupPanel', 'HelpPanel' }
     foreach ($name in $lockNames) { $ui[$name].IsEnabled = $false }
-    foreach ($c in $boxes.Values) { $c.IsEnabled = $false }
-    $loadKeys = @($allKeys | Where-Object { $_ -notin $SlowKeys }); $quickCount = $loadKeys.Count
-    $loadKeys += @($allKeys | Where-Object { $_ -in $SlowKeys })
+    if (-not $seen) { foreach ($c in $boxes.Values) { $c.IsEnabled = $false } }
+
+    # перевіряє один пункт. Те, що людина тим часом позначила чи зняла, лишається за нею
+    $checkOne = {
+        param([string]$Key)
+        $was = [bool]$applied[$Key]; $doubted = $unsure.ContainsKey($Key) -or $useless.ContainsKey($Key); $chosen = [bool]$boxes[$Key].IsChecked -ne $was
+        try {
+            if ($Choices.Contains($Key) -and -not $chosen) { $null = & $syncPick $Key }
+            $applied[$Key] = [bool](& $isOn $Key)
+            if (-not $chosen) { $bulk.On = $true; $boxes[$Key].IsChecked = $applied[$Key]; $bulk.On = $false }
+            & $showState $Key
+        } catch { $bulk.On = $false }
+        $checked[$Key] = $true; $boxes[$Key].IsEnabled = $true
+        if ($applied[$Key] -ne $was -or $doubted -ne ($unsure.ContainsKey($Key) -or $useless.ContainsKey($Key))) { $load.Changed = $true }
+    }
+    # наступний пункт черги; повільні стоять у ній, доки Windows не відповість на загальний запит
+    $nextKey = {
+        for ($n = 0; $n -lt $load.Queue.Count; $n++) {
+            $k = [string]$load.Queue[$n]
+            if ($checked[$k]) { $load.Queue.RemoveAt($n); $n--; continue }
+            if ($k -in $SlowKeys -and -not $load.Slow) { continue }
+            $load.Queue.RemoveAt($n); return $k
+        }
+    }
+    $startCheck = {
+        param([switch]$Asked)
+        if (-not $Asked) { $script:SlowState = $null; & $askSlow }
+        $load.On = $true; $load.Slow = $false; $load.Changed = $false; $load.Queue.Clear()
+        foreach ($k in $allKeys) { if (-not $checked[$k]) { [void]$load.Queue.Add($k) } }
+        foreach ($name in $lockNames) { $ui[$name].IsEnabled = $false }
+        $loadTimer.Interval = [TimeSpan]::FromMilliseconds(1); $loadTimer.Start()
+    }
+    # чужий обліковий запис: про нього варто знати до першого застосування
+    $checkAccount = {
+        Start-Background $AccountCheck @() {
+            param($Result)
+            if (-not $Result.Count) { return }
+            $script:OtherUser = "ApexTune працює від імені «$($Result[0].Admin)», а у Windows увійшов «$($Result[0].Desk)». Вигляд, Провідник, приватність, автозавантаження й програми зміняться у профілі «$($Result[0].Admin)». Щоб налаштувати профіль «$($Result[0].Desk)», тимчасово зробіть його адміністратором і запустіть ApexTune знову."
+            & $showNotice 'account' "⚠ Інший обліковий запис: $($Result[0].Admin)" $Theme.Warn $null { (Show-Msg $script:OtherUser 'Інший обліковий запис' 'OK' 'Warning') | Out-Null }
+        } @() $null 60
+    }
     $loadTimer = New-Object Windows.Threading.DispatcherTimer([Windows.Threading.DispatcherPriority]::Background)
     $loadTimer.Interval = [TimeSpan]::FromMilliseconds(1)
     $loadTimer.Add_Tick({
-        if ($load.Index -lt 0) { $load.Index = 0 }
+        # поки йде робота, Windows зайнята нею: перевірка почекає
+        if (-not $runState.Done) { $loadTimer.Interval = [TimeSpan]::FromMilliseconds(500); return }
         # кілька пунктів за раз, але недовго: вікно весь час відповідає
         $pace = [Diagnostics.Stopwatch]::StartNew()
-        while ($load.Index -lt $loadKeys.Count) {
-            if ($load.Index -eq $quickCount -and -not $load.Slow) {
-                # решта пунктів чекає на Windows. Якщо вона мовчить надто довго, питаємо звичайним способом
-                if (-not $slow.Since) { $slow.Since = Get-Date; $loadTimer.Interval = [TimeSpan]::FromMilliseconds(50) }
-                if (-not $slow.Done -and ((Get-Date) - $slow.Since).TotalSeconds -lt 20) { return }
-                $slow.Done = $true; $load.Slow = $true; $loadTimer.Interval = [TimeSpan]::FromMilliseconds(1)
+        while ($true) {
+            if ($slow.Done -and -not $load.Slow) {
+                $load.Slow = $true; $loadTimer.Interval = [TimeSpan]::FromMilliseconds(1)
                 try {
+                    if ($script:SlowState.System) { $script:ComputerSystemCache = $script:SlowState.System }
+                    if ($script:SlowState.Boot) { $script:BootTime = $script:SlowState.Boot }
                     if ($script:SlowState.Features) { $script:FeatureStateCache = @{} + $script:SlowState.Features } else { Preload-FeatureStates @('Recall', 'SMB1Protocol') }
                     if (-not $script:Carry) { $script:IsLaptop = if ($null -ne $script:SlowState.Laptop) { [bool]$script:SlowState.Laptop } else { Test-Laptop } }
-                    if ($script:IsLaptop) { foreach ($n in $noteBlocks.Values) { $n.Visibility = 'Visible' } }
+                    foreach ($n in $noteBlocks.Values) { $n.Visibility = if ($script:IsLaptop) { 'Visible' } else { 'Collapsed' } }
                 } catch { }
             }
-            $key = $loadKeys[$load.Index]
-            $load.Index++
-            try {
-                if ($Choices.Contains($key) -and -not $script:Carry) { $null = & $syncPick $key }
-                if ($(if ($script:Carry -and $key -notin $script:Carry.Again) { $key -in $script:Carry.Applied } else { & $isOn $key })) {
-                    $applied[$key] = $true
-                    $bulk.On = $true; $boxes[$key].IsChecked = $true; $bulk.On = $false
-                }
-                & $showState $key
-            } catch { $bulk.On = $false }
-            $boxes[$key].IsEnabled = $true
-            $ui.BaseNow.Text = "$($load.Index)"; Set-Dial $ui.BaseArc ($load.Index / $allKeys.Count)
-            $ui.Warn.Text = "Перевіряю налаштування Windows: $($load.Index) з $($allKeys.Count)"
+            # те, на що чекала кнопка, перевірено: натискаємо її
+            if ($load.Go -and -not @($load.Need | Where-Object { -not $checked[$_] }).Count) {
+                $load.Press = $load.Go; $load.Go = $null; $load.Need = @(); $load.Waited = $true; & $refresh
+                [void]$win.Dispatcher.BeginInvoke([Action]{ $load.Press.RaiseEvent((New-Object Windows.RoutedEventArgs ([Windows.Controls.Primitives.ButtonBase]::ClickEvent))); $load.Waited = $false })
+                return
+            }
+            $key = & $nextKey
+            if (-not $key) {
+                if (-not $load.Queue.Count) { break }
+                # решта пунктів чекає на Windows. Якщо вона мовчить надто довго, питаємо звичайним способом
+                if (-not $slow.Since) { $slow.Since = Get-Date; $loadTimer.Interval = [TimeSpan]::FromMilliseconds(50) }
+                if (((Get-Date) - $slow.Since).TotalSeconds -ge 20) { $slow.Done = $true; continue }
+                return
+            }
+            & $checkOne $key
+            if ($script:Loading) {
+                $ui.BaseNow.Text = "$($checked.Count)"; Set-Dial $ui.BaseArc ($checked.Count / $allKeys.Count) 200
+                $ui.Warn.Text = "Перевіряю налаштування Windows: $($checked.Count) з $($allKeys.Count)"
+            } else { & $showCheck }
             if ($pace.ElapsedMilliseconds -gt 25) { return }
         }
-        $loadTimer.Stop(); $script:Loading = $false; $script:SlowState = $null
-        if ($script:Carry) {
-            $bulk.On = $true
-            foreach ($k in $allKeys) { $boxes[$k].IsChecked = $k -in $script:Carry.Checked }
-            $bulk.On = $false
-        }
+        # відкрито вікно з питанням: зміни на екрані почекають, доки його закриють
+        if ($win.OwnedWindows.Count) { $loadTimer.Interval = [TimeSpan]::FromMilliseconds(200); return }
+        $loadTimer.Stop(); $first = $load.First; $wasLoading = $script:Loading
+        $load.First = $false; $load.On = $false; $script:Loading = $false; $script:SlowState = $null
+        $load.At = if ($first -and $script:Carry.Full) { $script:Carry.At } else { Get-Date }
         foreach ($name in $lockNames) { $ui[$name].IsEnabled = $true }
         $check = Get-LostTweaks @($applied.Keys | Where-Object { $applied[$_] }) $allKeys
         & $showReturned
@@ -2741,23 +2931,25 @@ function Show-Gui {
         # поки є що показати, пам'ятаємо попередній стан: нагадування переживе перезапуск
         if (-not $script:Lost.Count) { & $rememberState }
         & $refresh
-        & $filter
-        & $checkDisks; & $measure; & $checkPc; & $readBoots
-        Start-Background $ReleaseCheck @($AppVersion) {
+        if ($wasLoading -or $load.Changed) { & $filter }
+        & $keepState
+        if (-not $first) { return }
+        # решта перевірок іде по одній: разом вони надовго завантажували б диск і процесор старого ПК
+        & $showFree
+        & $addLater 'account' 0 $checkAccount
+        & $addLater 'release' 0 { Start-Background $ReleaseCheck @($AppVersion) {
             param($Result)
             if ($Result.Count) { & $showNotice 'update' "Оновити до $($Result[0].Version)" $Theme.AccentText $Result[0] $startUpdate }
-        }
-        Start-Background $SmbCheck @() {
+        } @() $null 30 }
+        & $addLater 'pc' 0 $checkPc
+        & $addLater 'smb' 2 { Start-Background $SmbCheck @() {
             param($Result)
             $names = @($Result | Where-Object { $_ })
             if ($names.Count) { $pcNotes['HD_SMB1'] = "Зараз через SMBv1 відкрито мережеві папки: $($names -join ', '). Після вимкнення вони стануть недоступні."; if ($script:InfoKey -eq 'HD_SMB1') { & $showInfo 'HD_SMB1' } }
-        } @() $null 60
-        Start-Background $AccountCheck @() {
-            param($Result)
-            if (-not $Result.Count) { return }
-            $script:OtherUser = "ApexTune працює від імені «$($Result[0].Admin)», а у Windows увійшов «$($Result[0].Desk)». Вигляд, Провідник, приватність, автозавантаження й програми зміняться у профілі «$($Result[0].Admin)». Щоб налаштувати профіль «$($Result[0].Desk)», тимчасово зробіть його адміністратором і запустіть ApexTune знову."
-            & $showNotice 'account' "⚠ Інший обліковий запис: $($Result[0].Admin)" $Theme.Warn $null { (Show-Msg $script:OtherUser 'Інший обліковий запис' 'OK' 'Warning') | Out-Null }
-        }
+        } @() $null 60 }
+        & $addLater 'boots' 4 $readBoots
+        & $addLater 'disks' 10 $checkDisks
+        & $addLater 'sizes' 20 $measure
         $updated = Get-UpdateResult
         if ($updated -eq 'ok') { & $showNotice 'updated' "✓ Оновлено до $AppVersion" $Theme.AccentText $null { $ui.Notices.Children.Remove($this); & $showOverview } }
         elseif ($updated) { (Show-Msg "Оновлення не вдалося: $updated" 'ApexTune' 'OK' 'Warning') | Out-Null }
@@ -2778,7 +2970,7 @@ function Show-Gui {
     })
     & $refresh
     $win.Add_Closing({ if (-not $runState.Done) { $_.Cancel = $true; (Show-Msg ('Дочекайтеся завершення поточної операції або зупиніть її у вікні виконання.') ('ApexTune') ('OK') ('Information')) | Out-Null } })
-    $win.Add_Closed({ $loadTimer.Stop(); $searchTimer.Stop(); $hoverTimer.Stop(); $runTimer.Stop(); if ($script:SpaceView -and $script:SpaceView.Scan) { $script:SpaceView.Scan.Cancel = $true }; $script:LastCat = $script:GuiCat.T })
+    $win.Add_Closed({ & $keepState; $loadTimer.Stop(); $laterTimer.Stop(); $searchTimer.Stop(); $hoverTimer.Stop(); $runTimer.Stop(); if ($script:SpaceView -and $script:SpaceView.Scan) { $script:SpaceView.Scan.Cancel = $true }; $script:LastCat = $script:GuiCat.T })
 
     # keep the window inside smaller screens
     $area = [Windows.SystemParameters]::WorkArea
@@ -2798,8 +2990,8 @@ function Show-Gui {
         foreach ($n in 0, 1) { [void]$shell::SendMessageW($shell::GetConsoleWindow(), 0x80, [IntPtr]$n, $script:ConsoleIcons[$n].Handle) }
     } catch { }
     Write-Host ('Вікно готове за {0:N1} с' -f $timer.Elapsed.TotalSeconds) -ForegroundColor DarkGray
-    Add-Content -LiteralPath (Join-Path $LogDir 'startup.txt') -Value ('{0:yyyy-MM-dd HH:mm:ss}  вікно готове за {1:N1} с' -f (Get-Date), $timer.Elapsed.TotalSeconds) -Encoding UTF8 -ErrorAction SilentlyContinue
-    $win.Add_ContentRendered({ $loadTimer.Start(); Confirm-Update })
+    Add-Content -LiteralPath (Join-Path $LogDir 'startup.txt') -Value ('{0:yyyy-MM-dd HH:mm:ss}  вікно готове за {1:N1} с{2}' -f (Get-Date), $timer.Elapsed.TotalSeconds, $(if (-not $script:Loading) { ', зі станом минулого разу' })) -Encoding UTF8 -ErrorAction SilentlyContinue
+    $win.Add_ContentRendered({ & $startCheck -Asked; Confirm-Update })
     [void]$win.ShowDialog()
     if ($runState.File) {
         $runFilePattern = '{0}*' -f [string]$runState.File

@@ -15,7 +15,7 @@ P ESPORTS ES_MEMCOMP 'mmagent' 'Вимкнути стиснення пам''ят
     $cs = Get-ComputerSystemCached
     if (-not $cs) { Set-Unsure "Windows не повідомила, скільки на ПК пам'яті."; return }
     if ($cs.TotalPhysicalMemory -lt 15.5GB) { Set-NoUse "Для цього пункту потрібно від 16 ГБ пам'яті, а на ПК менше."; return }
-    $agent = Get-MMAgent -ErrorAction SilentlyContinue
+    $agent = if ($script:Scan -and $script:SlowState.Agent) { $script:SlowState.Agent } else { Get-MMAgent -ErrorAction SilentlyContinue }
     if (-not $agent) { Set-Unsure "Windows не повідомила стан стиснення пам'яті."; return }
     Act ([bool]$agent.MemoryCompression) { Add-Undo 'action' 'mmagent_on' '' '' 'True' 'False'; Disable-MMAgent -MemoryCompression -ErrorAction Stop }
 }
@@ -46,10 +46,11 @@ P HARD HD_SMB1 'smb1' 'Вимкнути SMBv1' 'Вимикає застаріл�
     $smb1 = Get-FeatureState 'SMB1Protocol'
     if ($smb1 -eq 'Unknown') { Set-Unsure 'Windows не повідомила, чи ввімкнено SMBv1.'; return }
     Act ($smb1 -in 'Enabled', 'EnablePending') { Add-Undo 'action' 'smb1_on' '' '' 'Enabled' 'Disabled'; Disable-WindowsOptionalFeature -Online -FeatureName SMB1Protocol -NoRestart -ErrorAction Stop | Out-Null; Update-FeatureState 'SMB1Protocol' }
-    Act ([bool](Get-SmbServerConfiguration -ErrorAction SilentlyContinue).EnableSMB1Protocol) { Add-Undo 'action' 'smb1srv_on' '' '' 'True' 'False'; Set-SmbServerConfiguration -EnableSMB1Protocol $false -Force -ErrorAction Stop }
+    $server = if ($script:Scan -and $script:SlowState.Smb) { $script:SlowState.Smb } else { Get-SmbServerConfiguration -ErrorAction SilentlyContinue }
+    Act ([bool]$server.EnableSMB1Protocol) { Add-Undo 'action' 'smb1srv_on' '' '' 'True' 'False'; Set-SmbServerConfiguration -EnableSMB1Protocol $false -Force -ErrorAction Stop }
 }
 P HARD HD_FIREWALL 'firewall' 'Увімкнути брандмауер' 'Вмикає всі профілі та блокує непрошені вхідні підключення.' 'Так.' {
-    $all = @(Get-NetFirewallProfile -ErrorAction SilentlyContinue | Where-Object { $_ })
+    $all = @(if ($script:Scan -and $script:SlowState.Firewall) { $script:SlowState.Firewall } else { Get-NetFirewallProfile -ErrorAction SilentlyContinue | Where-Object { $_ } })
     if (-not $all.Count) { Set-Unsure 'Windows не повернула стан брандмауера. Можливо, його служба не працює.'; return }
     foreach ($p in $all) {
         Act (([string]$p.Enabled -ne 'True') -or ([string]$p.DefaultInboundAction -ne 'Block')) {
@@ -100,9 +101,10 @@ P PRIVACY PR_RECALL 'recall|DisableAIData' 'Вимкнути Recall' 'Вимик
     }
 }
 
-$script:Children = @{}
+$script:Children = @{}; $byParent = @{}
+foreach ($k in $script:Parts.Keys) { $byParent[$script:Parts[$k].Parent] = @($byParent[$script:Parts[$k].Parent] | Where-Object { $_ }) + $k }
 $new = foreach ($i in $Items) {
-    $kids = @($script:Parts.Keys | Where-Object { $script:Parts[$_].Parent -eq $i.K })
+    $kids = $byParent[$i.K]
     if (-not $kids) { $i; continue }
     $script:Children[$i.K] = $kids
     foreach ($k in $kids) {

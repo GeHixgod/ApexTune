@@ -274,15 +274,24 @@ $SlowCheck = {
         $p = @{ Active = (powercfg.exe /getactivescheme 2>$null | Out-String); List = (powercfg.exe /list 2>$null | Out-String) }
         if ($p.Active -and $p.List) { $r.Plans = $p }
     } catch { }
+    try { $r.Boot = (Get-CimInstance Win32_OperatingSystem -ErrorAction Stop).LastBootUpTime } catch { }
+    try { $r.Agent = @{ MemoryCompression = [bool](Get-MMAgent -ErrorAction Stop).MemoryCompression } } catch { }
+    try { $r.Smb = @{ EnableSMB1Protocol = [bool](Get-SmbServerConfiguration -ErrorAction Stop).EnableSMB1Protocol } } catch { }
+    try {
+        $p = @(Get-NetFirewallProfile -ErrorAction Stop | Where-Object { $_ } | ForEach-Object { @{ Name = [string]$_.Name; Enabled = [string]$_.Enabled; DefaultInboundAction = [string]$_.DefaultInboundAction } })
+        if ($p.Count) { $r.Firewall = $p }
+    } catch { }
+    try { $p = [string](Get-WindowsReservedStorageState -ErrorAction Stop).ReservedStorageState; if ($p) { $r.Reserved = [pscustomobject]@{ ReservedStorageState = $p } } } catch { }
     try {
         # тип системи та корпусу з BIOS, як у Test-Laptop
-        $r.Laptop = (Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).PCSystemType -eq 2 -or
+        $r.System = Get-CimInstance Win32_ComputerSystem -ErrorAction Stop
+        $r.Laptop = $r.System.PCSystemType -eq 2 -or
             [bool]@(@((Get-CimInstance Win32_SystemEnclosure -ErrorAction Stop).ChassisTypes) | Where-Object { $_ -in 8, 9, 10, 11, 14, 30, 31, 32 }).Count
     } catch { }
     $r
 }
 # Пункти, які чекають на цю відповідь
-$SlowKeys = 'COREISO', 'PR_CEIP', 'POWERPLAN', 'PR_RECALL', 'HD_SMB1'
+$SlowKeys = 'COREISO', 'PR_CEIP', 'POWERPLAN', 'PR_RECALL', 'HD_SMB1', 'ES_MEMCOMP', 'HD_FIREWALL', 'RSTORAGE'
 
 # Клас із функціями Windows. Add-Type щоразу запускав би компілятор, а це найдовша частина запуску.
 # Methods: бібліотека, функція, що повертає, типи параметрів
