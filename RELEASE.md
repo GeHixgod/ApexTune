@@ -6,7 +6,7 @@
 
 - **Safe update.** If the power goes off while ApexTune is updating, `Start.bat` brings the previous version back by itself. The same happens if the new version does not open. This protects updates made from 2026.12.17 and later.
 - **One task at a time.** If the window closed because of an error and the work is still running, ApexTune shows its progress after you open it again and does not start another one over it.
-- **Undo for your `.reg` files.** Files imported in “After install” now appear in “Change history”, and each one can be undone. Values, whole keys and deleted sections come back exactly as they were.
+- **Undo for your `.reg` files.** Files imported in “After install” now appear in “Change history”, and each one can be undone. The previous values and deleted keys come back. Lines of a file that ApexTune did not recognize cannot be undone, and it tells you how many there are.
 - **Warnings for your PC.** ApexTune warns you about items that may do harm on this very computer:
   - Game Bar and the power plan on Ryzen 7900X3D, 7950X3D, 9900X3D and 9950X3D;
   - remote desktop, when you are connected through it;
@@ -22,6 +22,10 @@
 
 - Backup copies before applying are made at the same time, not one after another.
 - After applying, the window no longer checks again what has just been checked.
+
+## Fixed
+
+- Cleanup no longer stops with an error when a step frees more than 2 GB.
 
 ## Program icons
 
@@ -44,7 +48,7 @@ Or download `ApexTune.zip`, unpack it and run `Start.bat`.
 
 - **Безпечне оновлення.** Якщо під час оновлення ApexTune зникне світло, `Start.bat` сам поверне попередню версію. Так само буде, якщо нова версія не відкриється. Захист діє для оновлень, які починаються з 2026.12.17 або новішої.
 - **Одна робота за раз.** Якщо вікно закрилося через збій, а робота ще триває, після запуску ApexTune покаже її хід і не почне іншу поверх неї.
-- **Відкат ваших `.reg`.** Файли, імпортовані в «Після інсталяції», тепер є в «Історії змін», і кожен можна скасувати. Значення, розділи та видалене повертаються точно такими, як були.
+- **Відкат ваших `.reg`.** Файли, імпортовані в «Після інсталяції», тепер є в «Історії змін», і кожен можна скасувати. Повертаються попередні значення й видалені розділи. Рядки, яких ApexTune не розпізнав, повернути не можна, і він каже, скільки їх.
 - **Попередження для вашого ПК.** ApexTune попереджає про пункти, які можуть зашкодити саме на цьому комп'ютері:
   - Game Bar і план живлення на Ryzen 7900X3D, 7950X3D, 9900X3D і 9950X3D;
   - віддалений робочий стіл, коли ви через нього підключені;
@@ -60,6 +64,10 @@ Or download `ApexTune.zip`, unpack it and run `Start.bat`.
 
 - Резервні копії перед застосуванням робляться одночасно, а не одна за одною.
 - Після застосування вікно більше не перевіряє вдруге те, що щойно перевірено.
+
+## Виправлено
+
+- Очищення більше не завершується помилкою, коли один крок звільняє понад 2 ГБ.
 
 ## Іконки програм
 

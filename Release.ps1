@@ -348,6 +348,11 @@ if ($SelfTest) {
             Assert (($left -join ',') -eq 'a.txt,new.txt,notepad.exe') "Wrong files are left / Лишилися не ті файли: $($left -join ', ')"
             $empty = @{ Temp = ''; Local = ''; Low = ''; Data = ''; Win = '' }
             $any = @($CleanList | ForEach-Object { & $CleanScan $empty $_.K }); Assert (-not $any.Count) "Empty folders gave files / Порожні шляхи дали файли: $($any -join ', ')"
+            # more than 2 GB freed: a plain 0 in [Math]::Max breaks on such numbers in PowerShell 5.1
+            # звільнено понад 2 ГБ: на таких числах [Math]::Max із простим 0 у PowerShell 5.1 падає
+            [IO.File]::WriteAllText("$here\Win\MEMORY.DMP", 'x'); $script:StepInfo = ''
+            & { $sizes = New-Object Collections.Queue; $sizes.Enqueue([long]3221225472); $sizes.Enqueue([long]0); function Get-FolderSize { $sizes.Dequeue() }; Remove-CleanFiles 'dumps' }
+            Assert ($script:StepInfo -match '3') "Wrong text for large files / Неправильний текст для великих файлів: $($script:StepInfo)"
             "categories / категорій: $($CleanList.Count)"
         }
         'Edge removal on a copy / Видалення Edge на копії' = {
@@ -446,10 +451,12 @@ if ($SelfTest) {
             try {
                 Show-TweakDetails @{ Title = 'Details'; About = 'x'; Applied = $false; Boot = $true; Undo = 'x'; Risks = @('x') } @(Get-TweakDetails 'VISUAL' @())
                 $reply = Show-RegPreview @($file); $point = Show-RestoreQuestion; $repair = Show-UpdateRepair (Get-UpdateHealth); $edge = Show-EdgeDialog
+                $again = Show-Comparison @{ Base = @{ Time = (Get-Date).AddHours(-2); Ram = [long]6442450944; Procs = 231; Up = 600 }; Now = @{ Ram = [long]3221225472; Procs = 180; Up = 700 }; Changed = Get-Date; Logged = $true; BootWas = 39000.0; BootWasN = 3; BootNow = 29000.0; BootNowN = 2 } $false
+                $null = New-SpaceRow 'x' '' 3221225472 6442450944 $null 'C:\x'
             } finally { $timer.Stop() }
-            Assert ($global:LabTitles.Count -eq 5) "Windows opened / Відкрито вікон: $($global:LabTitles.Count)"
-            Assert ($reply -eq 'No' -and -not $point -and -not $repair -and $null -eq $edge) 'A closed window counts as consent. / Закрите вікно вважається згодою.'
-            'windows / вікон: 5'
+            Assert ($global:LabTitles.Count -eq 6) "Windows opened / Відкрито вікон: $($global:LabTitles.Count)"
+            Assert ($reply -eq 'No' -and -not $point -and -not $repair -and $null -eq $edge -and -not $again) 'A closed window counts as consent. / Закрите вікно вважається згодою.'
+            'windows / вікон: 6'
         }
         'Quiet Visual C++ install / Тихе встановлення Visual C++' = {
             # nothing is downloaded or started / нічого не завантажується й не запускається
@@ -630,7 +637,7 @@ if ($SelfTest) {
             $k = 'HKCU:\Software\ApexTuneLab'; $full = 'HKEY_CURRENT_USER\Software\ApexTuneLab'
             if (Test-Path -LiteralPath $k) { Remove-Item -LiteralPath $k -Recurse -Force }
             $mark = { param($Path, $Name, $Value) Write-RegMark "$k$Path" $Name $Value }
-            & $mark '' 'Num' 'DWord|1'; & $mark '' 'Txt' 'String|1'; & $mark '' '' 'String|default'; & $mark '\Gone\Deep' 'Bin' 'Binary|1,0,255'; & $mark '\Gone\Deep' 'Big' 'QWord|5000000000'
+            & $mark '' 'Num' 'DWord|1'; & $mark '' 'High' 'DWord|-2'; & $mark '' 'Txt' 'String|1'; & $mark '' '' 'String|default'; & $mark '\Gone\Deep' 'Bin' 'Binary|1,0,255'; & $mark '\Gone\Deep' 'Big' 'QWord|5000000000'
             & $mark '\Gone' 'Many' "MultiString|a`nb"; & $mark '\text/html*' 'V' 'ExpandString|%TEMP%\x'; (Open-RegKey "$k\Gone\Empty" -Create).Close()
             $dump = {
                 $todo = New-Object 'Collections.Generic.Stack[string]'; $todo.Push($k)
@@ -639,7 +646,7 @@ if ($SelfTest) {
             $before = (& $dump) -join "`n"; $regDir = Join-Path $SetupDir '1_Reg'; $null = New-Item -ItemType Directory -Path $regDir -Force
             Get-ChildItem -LiteralPath $regDir -Filter *.reg | Remove-Item -Force
             $file = { param($Name, $Lines) [IO.File]::WriteAllText((Join-Path $regDir $Name), ((@('Windows Registry Editor Version 5.00', '') + $Lines + '') -join "`r`n"), [Text.Encoding]::Unicode) }
-            & $file 'a.reg' @("[$full]", '"Num"=dword:00000002', '"Num"=dword:00000003', '"Txt"=dword:00000001', '@=-', '"New"="n"', "[-$full\Gone]", "[$full\Gone]", '"Many"="other"', "[$full\One\Two]", '"v"=hex:01', "[$full\text/html*]", '"V"="changed"', "[$full\Bare]")
+            & $file 'a.reg' @("[$full]", '"Num"=dword:00000002', '"Num"=dword:00000003', '"Txt"=dword:00000001', '@=-', '"New"="n"', '"High"=dword:ffffffff', "[-$full\Gone]", "[$full\Gone]", '"Many"="other"', "[$full\One\Two]", '"v"=hex:01', "[$full\text/html*]", '"V"="changed"', "[$full\Bare]")
             & $file 'b.reg' @("[$full]", '"Num"=dword:00000009', 'a broken line')
             $null = Invoke-TestJob @{ Action = 'setup'; Setup = @('REG') }
             $after = (& $dump) -join "`n"; $run = @(Get-UndoRuns)[0]

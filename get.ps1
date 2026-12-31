@@ -10,7 +10,7 @@ $Repo = 'GeHixgod/ApexTune'
 $Tag  = 'v2026.12.17'
 # SHA-256 of ApexTune.zip from this release. Release.ps1 writes the tag and the hash.
 # SHA-256 файлу ApexTune.zip з цього релізу. Тег і суму записує Release.ps1.
-$ExpectedSha256 = '41C07A9409DCA19DA4DA01E4B45B28AC066891A7733623305125746BD1EFCF61'
+$ExpectedSha256 = '3B93EEDC30B9D3DE56FF134B269A5FE79D852997C57D1D09F937A8EDD0974EDA'
 
 # Messages: Ukrainian on Ukrainian Windows, otherwise English / Повідомлення: українською в українській Windows, інакше англійською
 $ua = (Get-UICulture).TwoLetterISOLanguageName -eq 'uk'
