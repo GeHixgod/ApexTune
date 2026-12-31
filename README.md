@@ -24,7 +24,7 @@ The globe button at the top right, next to the gear, switches between English an
 
 ## Updating
 
-When a new version is out, the “Home” page shows “Update to …”. ApexTune downloads the archive from GitHub, checks its SHA-256, replaces its own files and opens again. The `Data` and `Setup` folders are not changed. If the replacement fails, the previous version is restored.
+When a new version is out, the “Home” page shows “Update to …”. ApexTune downloads the archive from GitHub, checks its SHA-256, replaces its own files and opens again. The `Data` and `Setup` folders are not changed. If the replacement fails, the previous version is restored. If the power goes off in the middle, run `Start.bat`: it brings the previous version back by itself. The same happens if the new version does not open.
 
 ## Sections
 
@@ -71,7 +71,8 @@ Mouse buttons 4 and 5, or Alt+← and Alt+→, move back and forward between sec
 - Tweaks that do nothing in your edition of Windows are marked “No effect in your Windows”.
 - After each tweak ApexTune reads the result again. If the change was not kept, you see “Done with remarks” and the reason.
 - “Could not check” means Windows did not answer, so the current state is unknown. “No effect on this PC” means the tweak would change nothing here, and says why.
-- These cannot be undone: removing built-in apps, OneDrive, the CoreAI package and Edge data, cleaning files, importing your own `.reg` files.
+- These cannot be undone: removing built-in apps, OneDrive, the CoreAI package and Edge data, cleaning files.
+- “For your PC” in the panel on the right and in “What will change” is about this very computer. For example, not to turn Game Bar off on a Ryzen with two chiplets and 3D V-Cache, or remote desktop while you are connected through it. “Select all” skips such items.
 - Temp cleanup does not touch files created or changed within the last day.
 - If another account gave the administrator rights, ApexTune warns you: appearance, privacy and startup settings would apply to that profile, not yours.
 - If some settings were reset by a Windows update, ApexTune shows them at startup and offers to restore them.
@@ -83,15 +84,21 @@ Mouse buttons 4 and 5, or Alt+← and Alt+→, move back and forward between sec
 - “Show console” opens the full log with the time of every line; “Copy” copies it. Both stay available after the work ends.
 - “Minimize” turns the window into a green button at the top. You can look through the pages meanwhile, but the selection cannot change. The summary appears by itself.
 - “Stop” finishes the current step first, so nothing is left half done.
+- If the window closed because of an error, the work goes on. Open ApexTune again: it shows the progress of that work and does not start another one over it.
 
 ## Undo
 
 - “Undo these changes” in the summary, right after applying.
 - “Undo section” marks everything ApexTune changed in the open section; nothing happens until you confirm.
 - “Settings” → “Change history” keeps every run as a separate line. For each item it shows what was there before, what is there now and what it will be after the undo. You can restore single items, one run, or everything back to a chosen date.
+- `.reg` files imported in “After install” are in the history too: ApexTune writes down the old values before the import. Lines it did not recognize cannot be undone, and it says how many there are.
 - If you changed a value yourself after ApexTune, it is marked and skipped unless you tick it.
 - After the undo ApexTune reads every value again and tells you what was restored, skipped or failed. The run stays in the history, marked as undone.
 - If the work was cut off, for example by a power cut, ApexTune says so at the next start and offers to look through the changes and undo them.
+
+## Before / after
+
+The “Before / after” tile on “Home” compares the Windows start time, used memory and the number of processes before your first tweaks and now. Windows itself measures the start time and keeps it in its log, so the result appears after a restart or two. ApexTune remembers memory and processes before the first time tweaks are applied; “Start the comparison again” remembers the current state. These numbers also depend on open programs, so compare them about the same time after signing in.
 
 ## Moving settings between PCs
 
@@ -166,7 +173,7 @@ irm https://apex.hyteplay.workers.dev | iex
 
 ## Оновлення
 
-Коли виходить нова версія, на сторінці «Головна» з'являється рядок «Оновити до …». ApexTune завантажує архів із GitHub, звіряє його SHA-256, замінює свої файли й відкривається знову. Папки `Data` і `Setup` не змінюються. Якщо заміна не вдалася, повертається попередня версія.
+Коли виходить нова версія, на сторінці «Головна» з'являється рядок «Оновити до …». ApexTune завантажує архів із GitHub, звіряє його SHA-256, замінює свої файли й відкривається знову. Папки `Data` і `Setup` не змінюються. Якщо заміна не вдалася, повертається попередня версія. Якщо посеред заміни зникне світло, запустіть `Start.bat`: він сам поверне попередню версію. Так само буде, якщо нова версія не відкриється.
 
 ## Розділи
 
@@ -213,7 +220,8 @@ irm https://apex.hyteplay.workers.dev | iex
 - Твіки, які нічого не змінять у вашому виданні Windows, мають мітку «Не діє у вашій Windows».
 - Після кожного твіка ApexTune перечитує результат. Якщо зміна не збереглася, ви побачите «Виконано із зауваженнями» і причину.
 - «Не вдалося перевірити» означає, що Windows не відповіла й теперішній стан невідомий. «На цьому ПК не діє» означає, що твік тут нічого не змінить, і пояснює чому.
-- Не можна відкотити: видалення вбудованих програм, OneDrive, пакета CoreAI й даних Edge, очищення файлів, імпорт власних `.reg`.
+- Не можна відкотити: видалення вбудованих програм, OneDrive, пакета CoreAI й даних Edge, очищення файлів.
+- «Саме для вашого ПК» у панелі праворуч і у вікні «Що зміниться» стосується саме цього комп'ютера. Наприклад, не вимикати Game Bar на Ryzen із двома чиплетами та 3D V-Cache або віддалений робочий стіл, доки ви через нього підключені. «Вибрати все» такі пункти пропускає.
 - Очищення Temp не чіпає файлів, які створено або змінено за останню добу.
 - Якщо права адміністратора дав інший обліковий запис, ApexTune попередить: налаштування вигляду, приватності й автозавантаження стосувалися б його профілю, а не вашого.
 - Якщо після оновлення Windows якісь налаштування злетіли, ApexTune покаже їх під час запуску і запропонує повернути.
@@ -225,15 +233,21 @@ irm https://apex.hyteplay.workers.dev | iex
 - «Показати консоль» відкриває повний журнал із часом кожного рядка, «Копіювати» копіює його. Обидві кнопки доступні й після завершення.
 - «Згорнути» перетворює вікно на зелену кнопку вгорі. Тим часом можна гортати сторінки, але не змінювати вибір. Підсумок з'явиться сам.
 - «Зупинити» спершу завершує поточний крок, тому нічого не лишається зробленим наполовину.
+- Якщо вікно закрилося через збій, робота триває. Відкрийте ApexTune знову: він покаже хід цієї роботи й не почне іншу поверх неї.
 
 ## Відкат
 
 - «Відкотити ці зміни» в підсумку, одразу після застосування.
 - «Відкотити розділ» позначає все, що ApexTune змінив у відкритому розділі; без вашого підтвердження нічого не станеться.
 - «Налаштування» → «Історія змін»: кожен запуск записано окремим рядком. Для кожного пункту видно, що було, що є зараз і що стане після відкату. Можна повернути окремі пункти, один запуск або все до вибраної дати.
+- Файли `.reg`, імпортовані в «Після інсталяції», теж є в історії: ApexTune записує попередні значення ще до імпорту. Рядки, яких він не розпізнав, повернути не можна, і він каже, скільки їх.
 - Якщо ви самі змінили значення після ApexTune, воно позначене й пропускається, доки ви не поставите галочку.
 - Після відкату ApexTune перечитує кожне значення й показує, що повернено, пропущено або не вдалося. Запис лишається в історії з позначкою «скасовано».
 - Якщо робота обірвалася, наприклад через вимкнення світла, ApexTune скаже про це під час наступного запуску й запропонує переглянути та відкотити зміни.
+
+## Було / стало
+
+Плитка «Було / стало» на «Головній» порівнює час запуску Windows, зайняту пам'ять і кількість процесів до перших твіків і зараз. Час запуску міряє сама Windows і записує у свій журнал, тому результат з'являється після одного-двох перезавантажень. Пам'ять і процеси ApexTune запам'ятовує перед першим застосуванням твіків; «Почати порівняння заново» запам'ятовує теперішній стан. Ці числа залежать і від відкритих програм, тож порівнюйте їх приблизно через той самий час після входу.
 
 ## Перенесення налаштувань між ПК
 

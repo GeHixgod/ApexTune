@@ -610,6 +610,14 @@ if ($SelfTest) {
             Assert ($all -match 'ApexTune' -and $all -notmatch [regex]::Escape($env:COMPUTERNAME) -and $all -notmatch "\b$([regex]::Escape($env:USERNAME))\b") 'Personal data is left in the report. / У звіті лишилися особисті дані.'
             'fine / гаразд'
         }
+        'Program icons / Іконки програм' = {
+            Add-Type -AssemblyName PresentationCore, PresentationFramework, WindowsBase
+            $none = @($script:AppList | Where-Object { -not (Get-CatalogIcon $_) } | ForEach-Object { $_.Name })
+            Assert (-not $none.Count) "No icon / Немає іконки: $($none -join ', ')"
+            $look = @{}; foreach ($a in $script:AppList) { $look[$a.Name] = Test-DarkIcon (Get-CatalogIcon $a) }
+            Assert ($look.Zed -and -not $look.Firefox) 'Dark icons are recognized wrongly. / Темні іконки визначено неправильно.'
+            "icons / іконок: $($look.Count)"
+        }
         'Driver backup / Копія драйверів' = {
             $list = @(Get-WindowsDriver -Online -ErrorAction Stop | Where-Object { $_.Driver -like 'oem*.inf' })
             if (-not $list.Count) { return 'skipped: the server has no vendor drivers / пропущено: на сервері немає драйверів виробників' }
@@ -617,6 +625,97 @@ if ($SelfTest) {
             $copy = Get-DriverCopy $lab
             Assert ($copy -and $copy.Count -gt 0 -and (Test-Path -LiteralPath (Join-Path $lab 'ApexTune\Start.bat'))) 'There is no backup. / Копії немає.'
             "drivers / драйверів: $($copy.Count) / $($list.Count)"
+        }
+        'Undo of imported .reg files / Відкат імпортованих .reg' = {
+            $k = 'HKCU:\Software\ApexTuneLab'; $full = 'HKEY_CURRENT_USER\Software\ApexTuneLab'
+            if (Test-Path -LiteralPath $k) { Remove-Item -LiteralPath $k -Recurse -Force }
+            $mark = { param($Path, $Name, $Value) Write-RegMark "$k$Path" $Name $Value }
+            & $mark '' 'Num' 'DWord|1'; & $mark '' 'Txt' 'String|1'; & $mark '' '' 'String|default'; & $mark '\Gone\Deep' 'Bin' 'Binary|1,0,255'; & $mark '\Gone\Deep' 'Big' 'QWord|5000000000'
+            & $mark '\Gone' 'Many' "MultiString|a`nb"; & $mark '\text/html*' 'V' 'ExpandString|%TEMP%\x'; (Open-RegKey "$k\Gone\Empty" -Create).Close()
+            $dump = {
+                $todo = New-Object 'Collections.Generic.Stack[string]'; $todo.Push($k)
+                @(while ($todo.Count) { $p = $todo.Pop(); $q = Open-RegKey $p; if (-not $q) { continue }; $p; foreach ($n in $q.GetValueNames()) { "$p|$n=$(Get-KeyMark $q $n)" }; foreach ($n in $q.GetSubKeyNames()) { $todo.Push("$p\$n") }; $q.Close() }) | Sort-Object
+            }
+            $before = (& $dump) -join "`n"; $regDir = Join-Path $SetupDir '1_Reg'; $null = New-Item -ItemType Directory -Path $regDir -Force
+            Get-ChildItem -LiteralPath $regDir -Filter *.reg | Remove-Item -Force
+            $file = { param($Name, $Lines) [IO.File]::WriteAllText((Join-Path $regDir $Name), ((@('Windows Registry Editor Version 5.00', '') + $Lines + '') -join "`r`n"), [Text.Encoding]::Unicode) }
+            & $file 'a.reg' @("[$full]", '"Num"=dword:00000002', '"Num"=dword:00000003', '"Txt"=dword:00000001', '@=-', '"New"="n"', "[-$full\Gone]", "[$full\Gone]", '"Many"="other"', "[$full\One\Two]", '"v"=hex:01', "[$full\text/html*]", '"V"="changed"', "[$full\Bare]")
+            & $file 'b.reg' @("[$full]", '"Num"=dword:00000009', 'a broken line')
+            $null = Invoke-TestJob @{ Action = 'setup'; Setup = @('REG') }
+            $after = (& $dump) -join "`n"; $run = @(Get-UndoRuns)[0]
+            Assert ($after -match 'Num=DWord\|9' -and $after -match 'New=String\|n' -and $after -notmatch 'Deep') 'The files were not imported. / Файли не імпортовано.'
+            Assert ($run.Finished -and @($run.Rows | Where-Object { $_.Key -notin 'REG:a.reg', 'REG:b.reg' }).Count -eq 0 -and @($run.Lost).Count -eq 1) 'The import is not in the history. / Імпорту немає в історії.'
+            $undo = { param($Force) $null = Invoke-TestJob @{ Action = 'undo'; Undo = @('REG:a.reg', 'REG:b.reg' | ForEach-Object { @{ Folder = $run.Folder; Key = $_; Force = $Force } }) } }
+            # a key that got other data stays / розділ, у якому з'явилися інші дані, лишається
+            & $mark '\One' 'mine' 'String|x'; & $undo $false
+            Assert ((Read-RegMark "$k\One" 'mine') -eq 'String|x' -and -not (Open-RegKey "$k\One\Two")) 'The undo removed data of other programs. / Відкат прибрав чужі дані.'
+            Remove-Item -LiteralPath "$k\One" -Recurse -Force
+            $now = (& $dump) -join "`n"; Assert ($now -ceq $before) "The registry is not as before / Реєстр не такий, як був: $(@(Compare-Object ($before -split "`n") ($now -split "`n") | ForEach-Object { "$($_.SideIndicator) $($_.InputObject)" }) -join '; ')"
+            Assert (@(Get-UndoRuns)[0].Left -eq 0) 'The run is not marked as undone. / Запуск не позначено скасованим.'
+            Remove-Item -LiteralPath $k -Recurse -Force; Remove-Item -LiteralPath $regDir -Recurse -Force
+            "changes / змін: $($run.Rows.Count)"
+        }
+        'Only one task at a time / Лише одне завдання одночасно' = {
+            Assert (-not (Get-ActiveJob)) 'A finished task is shown as running. / Завершене завдання показано як активне.'
+            $file = Join-Path $lab 'held.xml'; @{ Action = 'x' } | Export-Clixml -LiteralPath $file
+            Assert (Enter-Job $file 'apply') 'The lock was not taken. / Замок не взято.'
+            try {
+                $live = Get-ActiveJob; Assert ($live -and $live.Process.Id -eq $PID -and $live.Action -eq 'apply') 'The running task was not found. / Активне завдання не знайдено.'
+                # another thread is like another process for the lock / інший потік для замка те саме, що інший процес
+                $other = [PowerShell]::Create().AddScript({ $m = New-Object Threading.Mutex($false, 'Global\ApexTune_Job'); try { $m.WaitOne(200) } finally { $m.Dispose() } })
+                try { Assert (-not @($other.Invoke())[0]) 'A second task could start. / Друге завдання могло початися.' } finally { $other.Dispose() }
+            } finally { Exit-Job }
+            Assert (-not (Get-ActiveJob)) 'The lock was not released. / Замок не звільнено.'
+            Set-FileSafely $ActiveFile (@{ Pid = $PID; Since = '1'; File = $file; Action = 'apply' } | ConvertTo-Json)
+            Assert (-not (Get-ActiveJob)) 'An old mark blocks the work. / Стара позначка блокує роботу.'
+            [IO.File]::Delete($ActiveFile); 'fine / гаразд'
+        }
+        'Before and after, notes for this PC / Було і стало, попередження для ПК' = {
+            $n = Get-LoadNow; Assert ($n.Ram -gt 0 -and $n.Procs -gt 1) "Wrong numbers / Неправильні числа: $($n.Ram), $($n.Procs)"
+            $t = Get-Date; $boots = @(foreach ($p in @(-9, 90000), @(-8, 30000), @(-7, 34000), @(-6, 33000), @(-5, 35000), @(-4, 31000), @(-1.5, 99000), @(-0.5, 21000), @(-0.4, 23000)) { [pscustomobject]@{ Time = $t.AddDays($p[0]); Ms = $p[1] } })
+            $runs = @(foreach ($d in -2, -1) { [pscustomobject]@{ Time = $t.AddDays($d); Rows = @(); Foreign = $false } })
+            Remove-Item -LiteralPath $CompareFile -Force -ErrorAction SilentlyContinue
+            $c = Get-Comparison $runs $boots $n; Assert ($c.BootWas -eq 33000 -and $c.BootNow -eq 22000) "Wrong start time / Неправильний час запуску: $($c.BootWas), $($c.BootNow)"
+            $c = Get-Comparison @() @() $n; Assert ($null -eq $c.BootWas -and $null -eq $c.BootNow -and -not $c.Base) 'Numbers appeared from nowhere. / Числа взялися нізвідки.'
+            Save-Baseline; $first = Read-Baseline; Assert ([bool]$first) 'The first state was not saved. / Перший стан не збережено.'; Remove-Item -LiteralPath $CompareFile -Force
+            foreach ($b in @(& $BootCheck 3)) { Assert ($b.Ms -gt 0) 'A wrong record from the Windows log. / Неправильний запис із журналу Windows.' }
+            $two = Get-PcNotes 'AMD Ryzen 9 9950X3D 16-Core Processor'; $one = Get-PcNotes 'AMD Ryzen 7 9800X3D 8-Core Processor'
+            Assert ($two.GAMEBAR -and $two.POWERPLAN -and -not $one.GAMEBAR -and -not $one.POWERPLAN) 'The processor was recognized wrongly. / Процесор визначено неправильно.'
+            $bad = @($two.Keys | Where-Object { $_ -notin $Items.K }); Assert (-not $bad.Count) "Unknown items / Невідомі пункти: $($bad -join ', ')"
+            "processes / процесів: $($n.Procs)"
+        }
+        'Interrupted update / Обірване оновлення' = {
+            $calls = New-Object Collections.ArrayList
+            function Start-Process { [void]$calls.Add("$args"); $LabStarted }
+            $LabStarted = [Diagnostics.Process]::GetCurrentProcess()
+            $files = 'ApexTune.ps1', 'Start.bat', 'App\UI\Gui.ps1', 'App\a.txt'
+            $make = { param($To, $Text) foreach ($f in $files) { $p = Join-Path $To $f; $null = [IO.Directory]::CreateDirectory((Split-Path $p)); [IO.File]::WriteAllText($p, "$Text $f") } }
+            $is = { param($Home_, $Text) -not @($files | Where-Object { $p = Join-Path $Home_ $_; -not [IO.File]::Exists($p) -or [IO.File]::ReadAllText($p) -ne "$Text $_" }).Count }
+            $fresh = { param($Name) $h = Join-Path $lab "cut\$Name"; & $make $h 'old'; & $make "$h\Data\Update\files\ApexTune" 'new'; $null = [IO.Directory]::CreateDirectory("$h\Setup"); [IO.File]::WriteAllText("$h\Setup\mine.txt", 'x'); Save-UpdateScripts "$h\Data\Update"; $h }
+            # the power goes off after each step of the replacement / світло зникає після кожного кроку заміни
+            foreach ($cut in 0..4) {
+                $h = & $fresh "c$cut"; $d = "$h\Data\Update"; $n = "$d\files\ApexTune"; $null = [IO.Directory]::CreateDirectory("$d\previous"); [IO.File]::Move("$d\restore.new", "$d\restore.ps1")
+                $steps = { [IO.Directory]::Move("$h\App", "$d\previous\App") }, { [IO.Directory]::Move("$n\App", "$h\App") }, { [IO.File]::Replace("$n\ApexTune.ps1", "$h\ApexTune.ps1", "$d\previous\ApexTune.ps1") }, { [IO.File]::Replace("$n\Start.bat", "$h\Start.bat", "$d\previous\Start.bat") }
+                for ($i = 0; $i -lt $cut; $i++) { & $steps[$i] }
+                Assert ([IO.File]::Exists("$h\Start.bat")) "There is no Start.bat after step $cut / Немає Start.bat після кроку $cut."
+                $calls.Clear(); & "$d\restore.ps1"
+                Assert (& $is $h 'old') "The old version did not come back after step $cut / Попередня версія не повернулася після кроку $cut."
+                Assert (-not [IO.File]::Exists("$d\restore.ps1") -and $calls.Count -eq 1 -and [IO.File]::Exists("$h\Data\update.txt") -and [IO.File]::Exists("$h\Setup\mine.txt")) "The return did not finish after step $cut / Повернення не завершилося після кроку $cut."
+            }
+            $over = { param($Home_) & "$Home_\Data\Update\install.ps1" -Wait 2147483000 -Root "$Home_\." }
+            # a new version that is still opening is left alone, one that never opened is taken back
+            # нову версію, яка ще відкривається, не чіпаємо, а ту, що так і не відкрилася, замінюємо попередньою
+            $h = & $fresh 'whole'; & $over $h
+            Assert ((& $is $h 'new') -and [IO.File]::ReadAllText("$h\Data\update.txt") -eq 'ok') "The files were not replaced. / Файли не замінено. $([IO.File]::ReadAllText("$h\Data\update.txt"))"
+            & "$h\Data\Update\restore.ps1"; Assert (& $is $h 'new') 'A working new version was removed. / Справну нову версію прибрано.'
+            [IO.File]::WriteAllText("$h\Data\Update\started.txt", '2147483000|1'); & "$h\Data\Update\restore.ps1"
+            Assert (& $is $h 'old') 'A version that does not open was kept. / Версію, яка не відкривається, лишено.'
+            # a busy file: everything goes back at once / зайнятий файл: усе одразу повертається
+            $h = & $fresh 'busy'; $hold = [IO.File]::Open("$h\ApexTune.ps1", 'Open', 'Read', 'None')
+            try { & $over $h } finally { $hold.Close() }
+            Assert ((& $is $h 'old') -and [IO.File]::ReadAllText("$h\Data\update.txt") -ne 'ok' -and -not [IO.File]::Exists("$h\Data\Update\restore.ps1")) 'A failed replacement was not undone. / Невдалу заміну не скасовано.'
+            Assert ([IO.File]::ReadAllText((Join-Path $Root 'Start.bat')).Contains('Data\Update\restore.ps1')) 'Start.bat does not look for an interrupted update. / Start.bat не шукає обірваного оновлення.'
+            'fine / гаразд'
         }
         'Update from an old version and window start / Оновлення зі старої версії та запуск вікна' = {
             $old = Join-Path $lab 'old\ApexTune'; $null = New-Item -ItemType Directory -Path $old -Force
@@ -631,7 +730,7 @@ if ($SelfTest) {
             $wait = $server.BeginInvoke()
             try { $got = & $UpdateDownload "http://localhost:$port/ApexTune.zip" (Get-Sha256 $Zip) $AppVersion (Join-Path $old 'Data\Update') } finally { $http.Stop(); $server.Dispose() }
             Assert ([bool]$got.Ok) "Download / Завантаження: $($got.Text)"
-            $helper = Join-Path $lab 'install.ps1'; [IO.File]::WriteAllText($helper, $UpdateHelper.ToString(), (New-Object Text.UTF8Encoding($true)))
+            Save-UpdateScripts (Join-Path $old 'Data\Update'); $helper = Join-Path $old 'Data\Update\install.ps1'
             $done = Start-Process cmd.exe -ArgumentList '/c exit' -PassThru -WindowStyle Hidden; $done.WaitForExit()
             $p = Start-Process powershell.exe -PassThru -WindowStyle Hidden -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$helper`" -Wait $($done.Id) -Root `"$old\.`""
             $null = $p.Handle; Assert ($p.WaitForExit(120000)) 'Replacing the files hung. / Заміна файлів зависла.'
