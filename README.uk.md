@@ -4,10 +4,10 @@
   <p>Налаштуйте Windows 11 для ігор, швидкодії та приватності. Спершу видно, що зміниться, а більшість змін потім можна відкотити.</p>
   <p><a href="README.md">English</a> · <b>Українська</b></p>
   <p>
-  <a href="https://github.com/GeHixgod/ApexTune/releases/latest"><img alt="реліз" src="https://img.shields.io/github/v/release/GeHixgod/ApexTune?style=flat-square&color=1f9d6b&labelColor=0f1a16&label=реліз"></a>
-  <a href="https://github.com/GeHixgod/ApexTune/releases"><img alt="завантаження" src="https://img.shields.io/github/downloads/GeHixgod/ApexTune/total?style=flat-square&color=1f9d6b&labelColor=0f1a16&label=завантаження"></a>
+  <a href="https://github.com/GeHixgod/ApexTune/releases/latest"><img alt="release" src="https://img.shields.io/github/v/release/GeHixgod/ApexTune?style=flat-square&color=1f9d6b&labelColor=0f1a16&label=release"></a>
+  <a href="https://github.com/GeHixgod/ApexTune/releases"><img alt="downloads" src="https://img.shields.io/github/downloads/GeHixgod/ApexTune/total?style=flat-square&color=1f9d6b&labelColor=0f1a16&label=downloads"></a>
   <img alt="Windows 11" src="https://img.shields.io/badge/Windows-11-1f9d6b?style=flat-square&labelColor=0f1a16">
-  <a href="LICENSE"><img alt="ліцензія: MIT" src="https://img.shields.io/badge/ліцензія-MIT-1f9d6b?style=flat-square&labelColor=0f1a16"></a>
+  <a href="LICENSE"><img alt="license: MIT" src="https://img.shields.io/badge/license-MIT-1f9d6b?style=flat-square&labelColor=0f1a16"></a>
   </p>
   <img src="docs/uk-home.png" width="860" alt="ApexTune, сторінка «Головна»">
 </div>
