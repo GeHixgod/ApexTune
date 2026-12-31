@@ -1,0 +1,33 @@
+name: "🐞 Bug / Помилка"
+description: "Something does not work / Щось не працює"
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: "What happened? / Що сталося?"
+      description: "What you did, what you expected and what you got. / Що робили, чого очікували і що вийшло."
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: "ApexTune version / Версія ApexTune"
+      placeholder: "2026.12.15"
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: "Windows version / Версія Windows"
+      description: "Win+R → winver"
+      placeholder: "Windows 11 Pro 25H2"
+    validations:
+      required: true
+  - type: upload
+    id: files
+    attributes:
+      label: "Report or screenshot / Звіт або знімок"
+      description: "ApexTune → Settings → “Report a problem…”. Look through the archive first. / Налаштування → «Повідомити про помилку…». Спершу перегляньте архів."
+    validations:
+      required: false
