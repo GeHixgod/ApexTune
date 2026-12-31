@@ -69,6 +69,7 @@ Mouse buttons 4 and 5, or Alt+← and Alt+→, move back and forward between sec
 - ApexTune warns you before applying if the system drive is almost full, Windows is waiting for a restart, or the PC runs on battery.
 - If something will stop working because of a tweak, the panel on the right says so in orange before you tick it, and the “What will change” window repeats it.
 - Tweaks that do nothing in your edition of Windows are marked “No effect in your Windows”.
+- ApexTune opens with the state from last time and checks Windows in the background. If you press “Apply” before that, it checks the items you selected first. “Checked at …” with the “Check again” button is on “Home”.
 - After each tweak ApexTune reads the result again. If the change was not kept, you see “Done with remarks” and the reason.
 - “Could not check” means Windows did not answer, so the current state is unknown. “No effect on this PC” means the tweak would change nothing here, and says why.
 - These cannot be undone: removing built-in apps, OneDrive, the CoreAI package and Edge data, cleaning files.
@@ -83,6 +84,8 @@ Mouse buttons 4 and 5, or Alt+← and Alt+→, move back and forward between sec
 - The run window shows the list of items with their time, how long the current item takes, when Windows last replied and the total time.
 - “Show console” opens the full log with the time of every line; “Copy” copies it. Both stay available after the work ends.
 - “Minimize” turns the window into a green button at the top. You can look through the pages meanwhile, but the selection cannot change. The summary appears by itself.
+- The bar keeps moving while one long item is running. ApexTune remembers on your PC how long each item took and shows roughly how long is left from the next run on.
+- The taskbar icon shows the progress and turns red on an error. If you are in another window, the icon blinks when the work ends.
 - “Stop” finishes the current step first, so nothing is left half done.
 - If the window closed because of an error, the work goes on. Open ApexTune again: it shows the progress of that work and does not start another one over it.
 
@@ -143,7 +146,7 @@ Open “Problems” and pick the problem. ApexTune shows which active tweaks may
 
 - `ApexTune.ps1`, `Start.bat`, `App`: the program itself, the same as in `ApexTune.zip`.
 - `App\Lang`: translations, one file per language.
-- `Data`: created while you work, holds backups, logs, reports and ready translations (`Cache`). Old logs and automatic backups are removed by a button in “Settings”; undo entries stay.
+- `Data`: created while you work, holds backups, logs, reports, the last state, how long items took and ready translations (`Cache`). Old logs and automatic backups are removed by a button in “Settings”; undo entries stay.
 - `Setup`: your drivers, installers and `.reg` files.
 - `get.ps1`: quick start. `Release.ps1`, `RELEASE.md` and `.github`: publishing releases.
 
@@ -218,6 +221,7 @@ irm https://apex.hyteplay.workers.dev | iex
 - Перед застосуванням ApexTune попередить, якщо на системному диску мало місця, Windows чекає на перезавантаження або ПК працює від батареї.
 - Якщо через твік щось перестане працювати, панель праворуч скаже про це помаранчевим ще до вибору, а вікно «Що зміниться» повторить.
 - Твіки, які нічого не змінять у вашому виданні Windows, мають мітку «Не діє у вашій Windows».
+- ApexTune відкривається зі станом минулого разу й перевіряє Windows у фоні. Якщо натиснути «Застосувати» раніше, спершу перевіряться вибрані пункти. «Перевірено о …» з кнопкою «Перевірити ще раз» є на «Головній».
 - Після кожного твіка ApexTune перечитує результат. Якщо зміна не збереглася, ви побачите «Виконано із зауваженнями» і причину.
 - «Не вдалося перевірити» означає, що Windows не відповіла й теперішній стан невідомий. «На цьому ПК не діє» означає, що твік тут нічого не змінить, і пояснює чому.
 - Не можна відкотити: видалення вбудованих програм, OneDrive, пакета CoreAI й даних Edge, очищення файлів.
@@ -232,6 +236,8 @@ irm https://apex.hyteplay.workers.dev | iex
 - Вікно виконання показує список пунктів із часом кожного, скільки триває поточний пункт, коли Windows відповіла востаннє і скільки минуло всього.
 - «Показати консоль» відкриває повний журнал із часом кожного рядка, «Копіювати» копіює його. Обидві кнопки доступні й після завершення.
 - «Згорнути» перетворює вікно на зелену кнопку вгорі. Тим часом можна гортати сторінки, але не змінювати вибір. Підсумок з'явиться сам.
+- Шкала рухається й тоді, коли виконується один довгий пункт. ApexTune запам'ятовує на вашому ПК, скільки тривав кожен пункт, і з наступного разу показує, скільки приблизно лишилося.
+- Значок на панелі завдань показує хід роботи, а після помилки червоніє. Якщо ви в іншому вікні, він блимне, коли робота скінчиться.
 - «Зупинити» спершу завершує поточний крок, тому нічого не лишається зробленим наполовину.
 - Якщо вікно закрилося через збій, робота триває. Відкрийте ApexTune знову: він покаже хід цієї роботи й не почне іншу поверх неї.
 
@@ -292,6 +298,6 @@ irm https://apex.hyteplay.workers.dev | iex
 
 - `ApexTune.ps1`, `Start.bat`, `App`: сама програма, вона ж лежить в `ApexTune.zip`.
 - `App\Lang`: переклади, по одному файлу на мову.
-- `Data`: створюється під час роботи, містить копії, журнали, звіти та готові переклади (`Cache`). Старі журнали й автоматичні копії прибирає кнопка в «Налаштуваннях»; записи для відкату лишаються.
+- `Data`: створюється під час роботи, містить копії, журнали, звіти, минулий стан, тривалість пунктів і готові переклади (`Cache`). Старі журнали й автоматичні копії прибирає кнопка в «Налаштуваннях»; записи для відкату лишаються.
 - `Setup`: ваші драйвери, інсталятори та `.reg`.
 - `get.ps1`: швидкий запуск. `Release.ps1`, `RELEASE.md` і `.github`: випуск релізів.

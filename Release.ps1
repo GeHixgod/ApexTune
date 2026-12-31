@@ -767,6 +767,27 @@ if ($SelfTest) {
             foreach ($id in $DirectSetup.Keys) { Assert (@($script:AppList | Where-Object { $_.Id -eq $id -and $_.Repo -like 'https://github.com/*' }).Count -eq 1) "No official page for / Немає офіційної сторінки для $id" }
             'part of the archive / частина архіву'
         }
+        'Time left and last state / Час до кінця та минулий стан' = {
+            $TimesFile = Join-Path $lab 'Times.json'; $SeenFile = Join-Path $lab 'Seen.json'
+            Save-StepTimes @{} @(@{ K = 'install|a'; S = 30; B = 0 }, @{ K = 'install|a'; S = 50; B = 0 }, @{ K = 'clean|temp'; S = 20; B = 1GB })
+            $times = Read-StepTimes; $own = Get-StepGuess $times 'install|a'; $clean = Get-StepGuess $times 'clean|temp' 3GB
+            Assert ($own.Known -and $own.Sec -eq 40) "Usual time / Звичний час: $($own.Sec)"
+            Assert ($clean.Known -and [Math]::Abs($clean.Sec - 60) -lt 0.5) "Cleanup by size / Очищення за розміром: $($clean.Sec)"
+            # one long item among quick ones: the bar must neither stop nor go back nor jump
+            # один довгий пункт серед швидких: шкала не стоїть, не йде назад і не стрибає
+            $rows = @(foreach ($n in 1..6) { @{ Over = $false; Now = $false; Guess = 1.0; Took = 0.0; Known = $false } }); $rows[0].Over = $true; $rows[0].Took = 1.0; $rows[1].Now = $true
+            $last = Get-RunShare $rows 0 0 0 5
+            foreach ($sec in 1..90) { $now = Get-RunShare $rows $sec 0 0 5; Assert ($now -gt $last -and $now - $last -lt 0.05) "The bar at $sec s / Шкала на $sec с: $last, $now"; $last = $now }
+            $left = Get-TimeLeft @(@{ Over = $false; Now = $true; Guess = 40.0; Known = $true }, @{ Over = $false; Now = $false; Guess = 90.0; Known = $true }) 10 0
+            Assert ($left -eq 120) "Time left / Залишилося: $left"
+            $key = [string]@($Items)[0].K
+            Save-LastState @{ At = Get-Date; Applied = @($key); Unsure = @{}; Useless = @{} }
+            $seen = Read-LastState @($Items | ForEach-Object { $_.K })
+            Assert ($seen -and $key -in $seen.Applied) 'The last state was not read back. / Минулий стан не прочитано.'
+            [IO.File]::WriteAllText($SeenFile, '{bro')
+            Assert ($null -eq (Read-LastState @($key))) 'A damaged file was accepted. / Пошкоджений файл прийнято.'
+            Format-TimeLeft $left
+        }
     }
     $failed = 0; $table = @('| Test / Перевірка | Result / Результат |', '|---|---|')
     foreach ($name in $tests.Keys) {

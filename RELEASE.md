@@ -1,23 +1,22 @@
-# ApexTune 2026.12.18
+# ApexTune 2026.12.19
 
 Українською — нижче.
 
-## New
+## Faster start
 
-- **“Show all tray icons” tweak** (System → Taskbar, Windows 11). App icons leave the hidden menu behind the arrow and stay by the clock. Windows still hides the icon of a newly installed app: apply the tweak again then. It can be undone.
-- **Arke installs by itself.** ApexTune downloads it from the official GitHub, checks the checksum and installs it. Before, it only opened the page. It is also updated this way.
+- **The state from last time is shown at once.** You no longer wait for the check: Windows is checked in the background, and anything that changed is corrected. If you press “Apply” before that, ApexTune checks the items you selected first. This works from the second start of this version.
+- **The checks no longer start all at the same time.** Drives and cleanup sizes are read later, or as soon as you open their page. An old laptop has less to do in the first seconds.
+- **“Checked at 18:30”** on “Home”, with a “Check again” button.
 
-## Faster
+## Progress
 
-- **Preparing winget takes about a third of the download.** On a PC without winget, ApexTune used to start with slow ways and could fetch over 300 MB for every kind of processor. Now it takes only the files for your PC, about 90 MB, and skips those you already have. The window shows how much has been downloaded.
+- **The bar moves smoothly**, even when one item takes minutes and the others take a second.
+- **Time left** for installing, cleaning and tweaks. ApexTune remembers how long each item took on this PC, so the estimate appears from the second run.
+- **The taskbar icon** shows the progress and turns red on an error. If you are in another window, it blinks when the work ends.
 
 ## Fixed
 
-- **Classic context menu** and other File Explorer tweaks: ApexTune now offers to restart File Explorer right away. Before, the change showed only after you signed in again. The menu tweak also repairs an incomplete registry entry.
-- **Visual C++ 2005** downloads again: Microsoft removed the page ApexTune took the link from.
-- The frame of the selected button in the bottom menu should no longer be cut off when Windows display scaling is on.
-- Long Windows error texts no longer show up as separate lines in the middle of the progress window.
-- Some cleanup messages were in Ukrainian in the English version.
+- If you turned some tweaks on and others off in one go, the ones turned off could still be shown as applied until the next start.
 
 ## Install
 
@@ -31,22 +30,21 @@ Or download `ApexTune.zip`, unpack it and run `Start.bat`.
 
 # Українською
 
-## Нове
+## Швидший запуск
 
-- **Твік «Показувати всі значки в треї»** (Система → Панель завдань, Windows 11). Значки програм виходять із прихованого меню за стрілкою і завжди видні біля годинника. Значок щойно встановленої програми Windows однаково спершу ховає: тоді застосуйте твік ще раз. Його можна відкотити.
-- **Arke встановлюється сам.** ApexTune завантажує його з офіційного GitHub, звіряє контрольну суму і встановлює. Раніше лише відкривалася сторінка. Оновлюється він так само.
+- **Стан минулого разу видно одразу.** Чекати на перевірку більше не треба: Windows перевіряється у фоні, а все, що змінилося, виправляється. Якщо натиснути «Застосувати» раніше, ApexTune спершу перевірить вибрані пункти. Це працює з другого запуску цієї версії.
+- **Перевірки більше не починаються всі одночасно.** Диски й розміри для очищення читаються пізніше або щойно ви відкриєте їхню сторінку. Старому ноутбуку легше в перші секунди.
+- **«Перевірено о 18:30»** на «Головній» із кнопкою «Перевірити ще раз».
 
-## Швидше
+## Хід роботи
 
-- **Для підготовки winget треба завантажити приблизно втричі менше.** На ПК без winget ApexTune починав із повільних способів і міг завантажувати понад 300 МБ для всіх видів процесорів. Тепер він бере лише файли для вашого ПК, близько 90 МБ, і пропускає ті, що вже є. Вікно показує, скільки завантажено.
+- **Шкала рухається плавно**, навіть коли один пункт триває хвилини, а решта по секунді.
+- **Скільки лишилося** для встановлення, очищення і твіків. ApexTune запам'ятовує, скільки тривав кожен пункт на цьому ПК, тож оцінка з'являється з другого разу.
+- **Значок на панелі завдань** показує хід роботи, а після помилки червоніє. Якщо ви в іншому вікні, він блимне, коли робота скінчиться.
 
 ## Виправлено
 
-- **Класичне контекстне меню** та інші твіки Провідника: ApexTune одразу пропонує перезапустити Провідник. Раніше зміну було видно лише після нового входу у Windows. Твік меню також виправляє неповний запис у реєстрі.
-- **Visual C++ 2005** знову завантажується: Microsoft прибрала сторінку, з якої ApexTune брав посилання.
-- Рамка вибраної кнопки в нижньому меню більше не має обрізатися, коли у Windows увімкнено масштаб екрана.
-- Довгі тексти помилок Windows більше не вискакують окремими рядками посеред вікна виконання.
-- Частина повідомлень очищення в англійській версії була українською.
+- Якщо одним разом увімкнути одні твіки й вимкнути інші, вимкнені могли до наступного запуску показуватися як застосовані.
 
 ## Встановлення
 
