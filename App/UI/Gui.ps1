@@ -1827,14 +1827,16 @@ function Show-Gui {
         & $showInfo (@($first)[0])
     }
     $ui.InfoMore.Add_Click({ if ($script:InfoKey) { & $showDetails $script:InfoKey } })
-    # миша просто проїжджає повз картки дорогою до панелі: міняємо підказку, лише коли вона зупинилася
-    $hover = @{ Key = ''; At = $null }
-    $hoverTimer = New-Object Windows.Threading.DispatcherTimer
-    $hoverTimer.Interval = [TimeSpan]::FromMilliseconds(110)
+    # підказка міняється, щойно миша сповільнилася або трохи побула на картці.
+    # Коли миша швидко йде праворуч, до панелі, чекаємо довше: інакше картки по дорозі підміняли б підказку, яку людина йде читати
+    $hover = @{ Key = ''; At = $null; Since = [Diagnostics.Stopwatch]::StartNew() }
+    $hoverTimer = New-Object Windows.Threading.DispatcherTimer([Windows.Threading.DispatcherPriority]::Input)
+    $hoverTimer.Interval = [TimeSpan]::FromMilliseconds(50)
     $hoverTimer.Add_Tick({
-        $at = [Windows.Input.Mouse]::GetPosition($win)
-        if ($hover.At -and ($at - $hover.At).Length -lt 4) { $hoverTimer.Stop(); if ($hover.Key -ne $script:InfoKey) { & $showInfo $hover.Key } }
-        $hover.At = $at
+        $at = [Windows.Input.Mouse]::GetPosition($win); $way = $at - $hover.At; $hover.At = $at
+        $wait = if ($way.Length -lt 4) { 0 } elseif ($way.Length -gt 12 -and $way.X -gt [Math]::Abs($way.Y)) { 600 } else { 120 }
+        if ($hover.Since.ElapsedMilliseconds -lt $wait) { return }
+        $hoverTimer.Stop(); if ($hover.Key -ne $script:InfoKey) { & $showInfo $hover.Key }
     })
     # Shift: усе між попереднім і цим пунктом
     $pickRange = {
@@ -1940,7 +1942,7 @@ function Show-Gui {
     $frozen = { param($Card) if ($runState.Done) { return $false }; $bulk.On = $true; $Card.IsChecked = -not $Card.IsChecked; $bulk.On = $false; $true }
     $anchor = @{ Key = '' }
     foreach ($c in $boxes.Values) {
-        $c.Add_MouseEnter({ $hover.Key = $this.Uid; $hover.At = $null; $hoverTimer.Start() })
+        $c.Add_MouseEnter({ $hover.Key = $this.Uid; $hover.At = [Windows.Input.Mouse]::GetPosition($win); $hover.Since.Restart(); $hoverTimer.Start() })
         $c.Add_MouseLeave({ $hoverTimer.Stop() })
         $c.Add_GotKeyboardFocus({ & $showInfo $this.Uid })
         $c.Add_Click({
