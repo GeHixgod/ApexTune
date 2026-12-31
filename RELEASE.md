@@ -1,22 +1,31 @@
-# ApexTune 2026.12.19
+# ApexTune 2026.12.20
 
 Українською — нижче.
 
-## Faster start
+## Faster
 
-- **The state from last time is shown at once.** You no longer wait for the check: Windows is checked in the background, and anything that changed is corrected. If you press “Apply” before that, ApexTune checks the items you selected first. This works from the second start of this version.
-- **The checks no longer start all at the same time.** Drives and cleanup sizes are read later, or as soon as you open their page. An old laptop has less to do in the first seconds.
-- **“Checked at 18:30”** on “Home”, with a “Check again” button.
+- **“Programs” opens faster.** The catalog is prepared in the background, a little at a time, while the window is idle.
+- **What is already installed is shown at once**, with the state from last time. A new check runs in the background and corrects it. This works from the second time you open “Programs” in this version.
+- **Icons of installed programs** are read directly from the program. The Start menu and program folders are searched only when that is not enough.
+- **A long history no longer slows down the start.** Reading it takes about half the time or less.
+- **Less work after the start.** ApexTune no longer starts the Windows code compiler just to find out the size of the Recycle Bin.
+- **`System.Drawing` is no longer loaded at the start.** It is loaded only when icons of installed programs are shown.
 
-## Progress
+## More convenient
 
-- **The bar moves smoothly**, even when one item takes minutes and the others take a second.
-- **Time left** for installing, cleaning and tweaks. ApexTune remembers how long each item took on this PC, so the estimate appears from the second run.
-- **The taskbar icon** shows the progress and turns red on an error. If you are in another window, it blinks when the work ends.
+- Click the ApexTune name or logo at the top left to open “Home”.
+- A cross in the search box clears the text in one click.
 
 ## Fixed
 
-- If you turned some tweaks on and others off in one go, the ones turned off could still be shown as applied until the next start.
+- “Remove” did not work for a dead shortcut in the Startup folder once the cleanup sizes had been measured. In the opposite order, the Recycle Bin was shown as empty.
+- The history of changes and the logs were not visible if the ApexTune folder had square brackets in its path.
+- The quick start command could bring the previous version back if an update had been interrupted before that.
+- The language button no longer turns dark while Windows is being checked, and the language can be switched right away.
+- No outline stays around a button after a mouse click. It appears only when you move with the keyboard.
+- “Priority for games” now sets SystemResponsiveness to 10 instead of 0. Windows replaces values below 10 with 20, so 0 most likely did nothing. If you applied this item before, it is shown as not applied: apply it again to get the new value. The history of changes still brings back your original value.
+- Errors that used to pass silently (saving the state, starting background tasks, finishing an update) are now written to `Data\Logs\errors.txt`. The problem report includes this file.
+- Texts are no longer loaded twice at the start, and leftover texts of a removed tweak are gone.
 
 ## Install
 
@@ -30,21 +39,30 @@ Or download `ApexTune.zip`, unpack it and run `Start.bat`.
 
 # Українською
 
-## Швидший запуск
+## Швидше
 
-- **Стан минулого разу видно одразу.** Чекати на перевірку більше не треба: Windows перевіряється у фоні, а все, що змінилося, виправляється. Якщо натиснути «Застосувати» раніше, ApexTune спершу перевірить вибрані пункти. Це працює з другого запуску цієї версії.
-- **Перевірки більше не починаються всі одночасно.** Диски й розміри для очищення читаються пізніше або щойно ви відкриєте їхню сторінку. Старому ноутбуку легше в перші секунди.
-- **«Перевірено о 18:30»** на «Головній» із кнопкою «Перевірити ще раз».
+- **«Програми» відкриваються швидше.** Каталог готується у фоні, потроху, поки вікно вільне.
+- **Що вже встановлено, видно одразу:** ApexTune показує стан минулого разу, а нова перевірка йде у фоні й виправляє його. Це працює з другого відкриття «Програм» у цій версії.
+- **Значки встановлених програм** читаються просто з програми. Меню «Пуск» і папки програм переглядаються лише тоді, коли цього не вистачає.
+- **Довга історія змін більше не сповільнює запуск.** Вона читається щонайменше приблизно вдвічі швидше.
+- **Менше роботи після запуску.** ApexTune більше не запускає компілятор Windows лише для того, щоб дізнатися розмір Кошика.
+- **`System.Drawing` більше не завантажується під час запуску.** Вона потрібна лише для значків встановлених програм і завантажується разом із ними.
 
-## Хід роботи
+## Зручніше
 
-- **Шкала рухається плавно**, навіть коли один пункт триває хвилини, а решта по секунді.
-- **Скільки лишилося** для встановлення, очищення і твіків. ApexTune запам'ятовує, скільки тривав кожен пункт на цьому ПК, тож оцінка з'являється з другого разу.
-- **Значок на панелі завдань** показує хід роботи, а після помилки червоніє. Якщо ви в іншому вікні, він блимне, коли робота скінчиться.
+- Натисніть назву або логотип ApexTune вгорі ліворуч, щоб відкрити «Головну».
+- Хрестик у пошуку стирає текст одним натисканням.
 
 ## Виправлено
 
-- Якщо одним разом увімкнути одні твіки й вимкнути інші, вимкнені могли до наступного запуску показуватися як застосовані.
+- «Прибрати» не працювало для мертвого ярлика в папці автозавантаження, якщо перед цим було виміряно розміри для очищення. А якщо навпаки, Кошик показувався порожнім.
+- Історію змін і журнали не було видно, якщо в шляху до папки ApexTune є квадратні дужки.
+- Команда швидкого запуску могла повернути попередню версію, якщо перед цим обірвалося оновлення.
+- Кнопка мови більше не темніє, поки перевіряється Windows, і мову можна змінити одразу.
+- Після кліку мишею навколо кнопки більше не лишається обведення. Воно з'являється лише під час керування з клавіатури.
+- «Пріоритет для ігор» тепер ставить SystemResponsiveness = 10 замість 0. Значення, нижчі за 10, Windows замінює на 20, тому нуль, найімовірніше, нічого не давав. Якщо ви вже застосовували цей пункт, він буде показаний як не застосований: застосуйте його ще раз, щоб отримати нове значення. «Історія змін» і далі повертає ваше початкове значення.
+- Помилки, які раніше зникали мовчки (збереження стану, запуск фонових завдань, завершення оновлення), тепер записуються в `Data\Logs\errors.txt`. Звіт про проблему містить цей файл.
+- Тексти більше не завантажуються двічі під час запуску, а залишки текстів видаленого твіка прибрано.
 
 ## Встановлення
 

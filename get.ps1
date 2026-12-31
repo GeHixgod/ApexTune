@@ -7,10 +7,10 @@ $ErrorActionPreference = 'Stop'
 # Pinned to a release instead of the moving main branch. Change it to your own tag.
 # Закріплено на реліз замість рухомої main. Змініть на свій тег.
 $Repo = 'GeHixgod/ApexTune'
-$Tag  = 'v2026.12.19'
+$Tag  = 'v2026.12.20'
 # SHA-256 of ApexTune.zip from this release. Release.ps1 writes the tag and the hash.
 # SHA-256 файлу ApexTune.zip з цього релізу. Тег і суму записує Release.ps1.
-$ExpectedSha256 = 'BA3C7403A39B8F8784C44820066B0866091A4A1971AF0837A7815BCD97806B41'
+$ExpectedSha256 = '8592F495AA6B03324AF16091EE0C2EF436435A685F37CAB17321CC190587AADD'
 
 # Messages: Ukrainian on Ukrainian Windows, otherwise English / Повідомлення: українською в українській Windows, інакше англійською
 $ua = (Get-UICulture).TwoLetterISOLanguageName -eq 'uk'
@@ -38,6 +38,9 @@ try {
     New-Item -ItemType Directory -Path $dir -Force | Out-Null
     $src = (Get-ChildItem -LiteralPath $tmp -Directory | Select-Object -First 1).FullName
     Copy-Item -Path (Join-Path $src '*') -Destination $dir -Recurse -Force
+    # a fresh copy is in place: an interrupted update must not bring the older version back
+    # нова копія на місці: обірване оновлення не має повернути старішу версію
+    Remove-Item -LiteralPath (Join-Path $dir 'Data\Update\restore.ps1') -Force -ErrorAction SilentlyContinue
     Start-Process -FilePath (Join-Path $dir 'Start.bat') -Verb RunAs
 }
 finally {

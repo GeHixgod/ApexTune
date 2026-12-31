@@ -341,7 +341,7 @@ if ($SelfTest) {
             }
             foreach ($e in Get-ChildItem -LiteralPath $here -Recurse -Force | Sort-Object { $_.FullName.Length } -Descending) { if ($e.Name -ne 'new.txt') { $e.CreationTime = $old; $e.LastWriteTime = $old } }
             function Get-CleanDirs { @{ Temp = "$here\Temp"; Local = "$here\Local"; Low = ''; Data = ''; Win = "$here\Win" } }
-            $sum = @(& $CleanMeasure $CleanScan.ToString() $FolderSize.ToString() $BinSource (Get-CleanDirs) @('temp', 'shaders', 'dumps', 'bin'))
+            $sum = @(& $CleanMeasure $CleanScan.ToString() $FolderSize.ToString() $BinSize.ToString() (Get-BinApi) (Get-CleanDirs) @('temp', 'shaders', 'dumps', 'bin'))
             Assert ($sum.Count -eq 4 -and $sum[0].Size -eq 5000 -and $sum[1].Size -eq 5000 -and $sum[2].Size -eq 5000 -and $sum[3].Size -ge 0) "Wrong sizes / Неправильні розміри: $(@($sum | ForEach-Object { "$($_.Key)=$($_.Size)" }) -join ', ')"
             foreach ($k in 'temp', 'shaders', 'dumps') { Remove-CleanFiles $k }
             $left = @(Get-ChildItem -LiteralPath $here -Recurse -File -Force | ForEach-Object { $_.Name } | Sort-Object)
@@ -787,6 +787,33 @@ if ($SelfTest) {
             [IO.File]::WriteAllText($SeenFile, '{bro')
             Assert ($null -eq (Read-LastState @($key))) 'A damaged file was accepted. / Пошкоджений файл прийнято.'
             Format-TimeLeft $left
+        }
+        'Recycle Bin, square brackets, quick start / Кошик, квадратні дужки, швидкий запуск' = {
+            # sizes and removal work in one process, in any order / розмір і видалення працюють в одному процесі, у будь-якому порядку
+            foreach ($n in 1, 2) {
+                $was = @(& $BinSize (Get-BinApi)); Assert ($was.Count -eq 2) 'No Recycle Bin size. / Немає розміру Кошика.'
+                $file = Join-Path $lab "bin$n.txt"; [IO.File]::WriteAllText($file, 'x' * 5000)
+                Move-ToRecycleBin $file; Assert (-not (Test-Path -LiteralPath $file)) 'The file was not moved. / Файл не переміщено.'
+            }
+            $now = @(& $BinSize (Get-BinApi)); Assert ($now[1] -ge $was[1]) "Wrong Recycle Bin size / Неправильний розмір Кошика: $($was -join '/') → $($now -join '/')"
+            $keep = $SearchDirs, $script:LogPath, $script:RunCache; $odd = Join-Path $lab 'Tools [x]'; $folder = "$odd\Backup_20260101_120000"
+            $null = [IO.Directory]::CreateDirectory($folder)
+            try {
+                $SearchDirs = @($odd); $script:RunCache = $null; $script:LogPath = "$odd\log.txt"
+                [IO.File]::WriteAllText("$folder\undo.csv", '"Type","Target","Name","Kind","Old","Item"' + "`r`n" + '"reg","HKCU:\Software\ApexTuneLab","A","DWord","1","EX_EXT"' + "`r`n")
+                $runs = @(Get-UndoRuns); Log 'probe'
+                Assert ($runs.Count -eq 1 -and $runs[0].Left -eq 1 -and $runs[0].Count -eq 1 -and (@(Get-RevertableKeys) -join ',') -eq 'EX_EXT') "The history is not visible: $($runs.Count) / Історії не видно."
+                Assert ([IO.File]::Exists("$odd\log.txt")) 'The log was not written. / Журнал не записано.'
+            } finally { $SearchDirs, $script:LogPath, $script:RunCache = $keep }
+            # quick start after an interrupted update: the old version must not come back / швидкий запуск після обірваного оновлення: стара версія не має повернутися
+            $home1 = Join-Path $lab 'quick'; $mark = "$home1\Data\Update\restore.ps1"; $null = [IO.Directory]::CreateDirectory((Split-Path $mark)); [IO.File]::WriteAllText($mark, 'x')
+            $text = [IO.File]::ReadAllText((Join-Path $repo 'get.ps1'), [Text.Encoding]::UTF8)
+            $text = [regex]::Replace($text, "(?m)^(\`$ExpectedSha256\s*=\s*)'[^']*'", "`$1'$(Get-Sha256 $Zip)'").Replace("'C:\ApexTune'", "'$home1'")
+            # get.ps1 has its own $zip / у get.ps1 є власна $zip
+            $script:QuickStart = 0; $pack = $Zip
+            & { function Invoke-WebRequest { param($Uri, $OutFile, [switch]$UseBasicParsing, $TimeoutSec) [IO.File]::Copy($pack, $OutFile) }; function Start-Process { param($FilePath, $Verb) if (-not (Test-Path -LiteralPath $mark)) { $script:QuickStart++ } }; . ([scriptblock]::Create($text)) } | Out-Null
+            Assert ($script:QuickStart -eq 1 -and (Test-Path -LiteralPath "$home1\App")) 'Quick start left restore.ps1 in place. / Швидкий запуск лишив restore.ps1.'
+            'fine / гаразд'
         }
     }
     $failed = 0; $table = @('| Test / Перевірка | Result / Результат |', '|---|---|')
