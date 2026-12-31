@@ -9,7 +9,7 @@ function Get-WindowedGamesValue([string]$Current) {
 }
 $adv = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
 
-P ESPORTS ES_RESP 'SystemResponsiveness' 'Пріоритет для ігор (SystemResponsiveness)' 'Встановлює SystemResponsiveness = 0, зменшуючи резерв CPU для фонових мультимедійних задач.' 'За бажанням. Приріст не гарантований; можливі перебої звуку під навантаженням.' { Set-Reg 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile' 'SystemResponsiveness' 0 }
+P ESPORTS ES_RESP 'SystemResponsiveness' 'Пріоритет для ігор (SystemResponsiveness)' 'Встановлює SystemResponsiveness = 10: для фонових завдань лишається 10% процесора замість звичайних 20%. Менше поставити не можна: значення, нижчі за 10, Windows замінює на 20.' 'За бажанням. Приріст не гарантований; можливі перебої звуку під навантаженням.' { Set-Reg 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile' 'SystemResponsiveness' 10 }
 P ESPORTS ES_MPO 'OverlayTestMode' 'Вимкнути MPO (діагностика)' 'Вимикає Multi-Plane Overlay. Обхідний шлях для мерехтіння, чорних екранів або ривків у деяких драйверах GPU; на Windows 11 24H2+ без потреби краще не вимикати.' 'Лише якщо є проблеми з відображенням.' { Set-Reg 'HKLM:\SOFTWARE\Microsoft\Windows\Dwm' 'OverlayTestMode' 5 }
 P ESPORTS ES_MEMCOMP 'mmagent' 'Вимкнути стиснення пам''яті' 'Вимикає стиснення RAM. Діє лише при 16+ ГБ RAM.' 'За бажанням. При важкому фоні пам''ять заповниться швидше.' {
     $cs = Get-ComputerSystemCached

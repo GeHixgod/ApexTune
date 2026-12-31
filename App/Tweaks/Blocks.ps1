@@ -379,7 +379,7 @@ $Blocks = @{
             )
             $lines += @($disks | Format-Table -AutoSize | Out-String)
             $lines += @('', 'Мережеві адаптери:', (Get-NetAdapter -ErrorAction SilentlyContinue | Format-Table -AutoSize | Out-String))
-            $lines | Out-File -FilePath $reportPath -Encoding UTF8
+            $lines | Out-File -LiteralPath $reportPath -Encoding UTF8
             Log "Звіт створено: $reportPath" 'Green'
             Start-Process notepad.exe -ArgumentList @('"' + $reportPath + '"')
         }

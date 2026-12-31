@@ -1,4 +1,5 @@
-﻿function Ask-YN([string]$Text) {
+﻿# Для запуску з консолі. У фоновому завданні Progress.ps1 навмисно замінює її вікном із кнопками
+function Ask-YN([string]$Text) {
     $a = Read-Host "$Text [Y/N]"
     return ($a -match '^[YyТт]')
 }
@@ -37,7 +38,7 @@ function Log([string]$Msg, [string]$Color = 'Gray') {
         [Console]::Out.Flush()
     } else { Write-Host $Msg -ForegroundColor $Color }
     if ($script:LogPath) {
-        Add-Content -Path $script:LogPath -Value ("[{0}] {1}" -f (Get-Date -Format 'HH:mm:ss'), $Msg) -Encoding UTF8
+        Add-Content -LiteralPath $script:LogPath -Value ("[{0}] {1}" -f (Get-Date -Format 'HH:mm:ss'), $Msg) -Encoding UTF8
     }
 }
 
@@ -310,10 +311,20 @@ function New-NativeType([string]$Name, [object[]]$Methods) {
     return $script:Native[$Name]
 }
 
+# Кошик: розмір, очищення й переміщення до нього
+function Get-BinApi {
+    New-NativeType 'RecycleBin' @(
+        @('shell32.dll', 'SHQueryRecycleBinW', [int], @([IntPtr], [IntPtr])),
+        @('shell32.dll', 'SHEmptyRecycleBinW', [int], @([IntPtr], [IntPtr], [int])),
+        @('shell32.dll', 'SHFileOperationW', [int], @([IntPtr]))
+    )
+}
+
 function Get-ShellApi {
     New-NativeType 'Shell' @(
         @('shell32.dll', 'SetCurrentProcessExplicitAppUserModelID', [int], @([string])),
         @('kernel32.dll', 'GetConsoleWindow', [IntPtr], @()),
+        @('user32.dll', 'LoadImageW', [IntPtr], @([IntPtr], [string], [int], [int], [int], [int])),
         @('user32.dll', 'SendMessageW', [IntPtr], @([IntPtr], [int], [IntPtr], [IntPtr])),
         @('dwmapi.dll', 'DwmSetWindowAttribute', [int], @([IntPtr], [int], [int].MakeByRefType(), [int]))
     )
@@ -421,11 +432,8 @@ function Test-HagsOn {
 # Каже відкритим вікнам, що змінилися кольори Windows: інакше темна тема з'явилася б лише після входу
 function Send-ThemeChange {
     try {
-        if (-not ('ApexTune.Colors' -as [type])) {
-            Add-Type -Namespace ApexTune -Name Colors -MemberDefinition '[System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] public static extern System.IntPtr SendMessageTimeout(System.IntPtr h, uint m, System.IntPtr w, string l, uint f, uint t, out System.IntPtr r);'
-        }
-        $answer = [IntPtr]::Zero
-        [void][ApexTune.Colors]::SendMessageTimeout([IntPtr]0xFFFF, 0x1A, [IntPtr]::Zero, 'ImmersiveColorSet', 2, 1000, [ref]$answer)
+        $api = New-NativeType 'Colors' @(, @('user32.dll', 'SendMessageTimeoutW', [IntPtr], @([IntPtr], [int], [IntPtr], [string], [int], [int], [IntPtr])))
+        [void]$api::SendMessageTimeoutW([IntPtr]0xFFFF, 0x1A, [IntPtr]::Zero, 'ImmersiveColorSet', 2, 1000, [IntPtr]::Zero)
     } catch { }
 }
 

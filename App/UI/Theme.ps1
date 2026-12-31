@@ -12,8 +12,13 @@ $global:Theme = @{
     # увага, ризик, помилка
     Warn = '#F0C674'; WarnLine = '#8A6A2C'; WarnBack = '#33290F'; Risk = '#F0A35E'; Bad = '#FF9AA2'; BadBack = '#351B22'; BadButton = '#7A3338'
 }
+# обведення «Focus…» Windows малює сама й лише тоді, коли вікном керують із клавіатури, а не після кліку мишею
 $ThemeStyles = @'
+    <Style x:Key="Focus"><Setter Property="Control.Template"><Setter.Value><ControlTemplate><Border Margin="0" BorderBrush="%AccentText%" BorderThickness="2" CornerRadius="8" SnapsToDevicePixels="True"/></ControlTemplate></Setter.Value></Setter></Style>
+    <Style x:Key="FocusMark"><Setter Property="Control.Template"><Setter.Value><ControlTemplate><Border Margin="-5,-3" BorderBrush="%AccentText%" BorderThickness="2" CornerRadius="8" SnapsToDevicePixels="True"/></ControlTemplate></Setter.Value></Setter></Style>
+    <Style x:Key="FocusCard"><Setter Property="Control.Template"><Setter.Value><ControlTemplate><Border Margin="0" BorderBrush="%AccentText%" BorderThickness="2" CornerRadius="12" SnapsToDevicePixels="True"/></ControlTemplate></Setter.Value></Setter></Style>
     <Style TargetType="Button">
+      <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
       <Setter Property="Padding" Value="14,8"/><Setter Property="Background" Value="%Raised%"/>
       <Setter Property="Foreground" Value="%Text%"/><Setter Property="FontSize" Value="13"/>
       <Setter Property="Cursor" Value="Hand"/><Setter Property="Margin" Value="0,0,8,8"/>
@@ -24,12 +29,10 @@ $ThemeStyles = @'
               <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Border>
             <Border x:Name="light" Background="%White%" Opacity="0" CornerRadius="8" IsHitTestVisible="False"/>
-            <Border x:Name="ring" BorderThickness="2" CornerRadius="8" IsHitTestVisible="False"/>
           </Grid>
           <ControlTemplate.Triggers>
             <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="light" Property="Opacity" Value="0.08"/></Trigger>
             <Trigger Property="IsPressed" Value="True"><Setter TargetName="light" Property="Opacity" Value="0.16"/></Trigger>
-            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="ring" Property="BorderBrush" Value="%AccentText%"/></Trigger>
             <Trigger Property="IsEnabled" Value="False"><Setter TargetName="root" Property="Opacity" Value="0.4"/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -44,6 +47,7 @@ $ThemeStyles = @'
       <Setter Property="Content" Value="x"/>
     </Style>
     <Style x:Key="PlainCheck" TargetType="CheckBox">
+      <Setter Property="FocusVisualStyle" Value="{StaticResource FocusMark}"/>
       <Setter Property="Foreground" Value="%Text%"/><Setter Property="Cursor" Value="Hand"/><Setter Property="Margin" Value="0,5"/>
       <Setter Property="Template"><Setter.Value>
         <ControlTemplate TargetType="CheckBox">
@@ -55,7 +59,6 @@ $ThemeStyles = @'
           </DockPanel>
           <ControlTemplate.Triggers>
             <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="box" Property="BorderBrush" Value="%AccentText%"/></Trigger>
-            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="box" Property="BorderBrush" Value="%AccentText%"/></Trigger>
             <Trigger Property="IsChecked" Value="True">
               <Setter TargetName="box" Property="Background" Value="%Accent%"/>
               <Setter TargetName="box" Property="BorderBrush" Value="%Accent%"/>
@@ -66,6 +69,7 @@ $ThemeStyles = @'
       </Setter.Value></Setter>
     </Style>
     <Style x:Key="Switch" TargetType="CheckBox">
+      <Setter Property="FocusVisualStyle" Value="{StaticResource FocusMark}"/>
       <Setter Property="Foreground" Value="%Muted%"/><Setter Property="FontSize" Value="13"/><Setter Property="Cursor" Value="Hand"/><Setter Property="VerticalAlignment" Value="Center"/>
       <Setter Property="Template"><Setter.Value>
         <ControlTemplate TargetType="CheckBox">
@@ -81,13 +85,13 @@ $ThemeStyles = @'
               <Setter TargetName="knob" Property="Fill" Value="%OnAccent%"/><Setter TargetName="knob" Property="HorizontalAlignment" Value="Right"/>
             </Trigger>
             <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="track" Property="BorderBrush" Value="%AccentText%"/></Trigger>
-            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="track" Property="BorderBrush" Value="%Text%"/></Trigger>
             <Trigger Property="IsEnabled" Value="False"><Setter TargetName="track" Property="Opacity" Value="0.4"/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
       </Setter.Value></Setter>
     </Style>
     <Style TargetType="RadioButton">
+      <Setter Property="FocusVisualStyle" Value="{StaticResource FocusMark}"/>
       <Setter Property="Foreground" Value="%Text%"/><Setter Property="Cursor" Value="Hand"/><Setter Property="Margin" Value="0,0,0,10"/>
       <Setter Property="Template"><Setter.Value>
         <ControlTemplate TargetType="RadioButton">
@@ -100,7 +104,6 @@ $ThemeStyles = @'
           </DockPanel>
           <ControlTemplate.Triggers>
             <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="ring" Property="Stroke" Value="%AccentText%"/></Trigger>
-            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="ring" Property="Stroke" Value="%AccentText%"/></Trigger>
             <Trigger Property="IsChecked" Value="True"><Setter TargetName="ring" Property="Stroke" Value="%Accent%"/><Setter TargetName="dot" Property="Visibility" Value="Visible"/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -172,6 +175,7 @@ $ThemeStyles = @'
       </Setter.Value></Setter>
     </Style>
     <Style TargetType="ComboBox">
+      <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
       <Setter Property="Foreground" Value="%Text%"/><Setter Property="FontSize" Value="13"/><Setter Property="Cursor" Value="Hand"/><Setter Property="MaxDropDownHeight" Value="320"/>
       <Setter Property="Template"><Setter.Value>
         <ControlTemplate TargetType="ComboBox">
@@ -185,7 +189,6 @@ $ThemeStyles = @'
               </ControlTemplate></ToggleButton.Template>
             </ToggleButton>
             <ContentPresenter Content="{TemplateBinding SelectionBoxItem}" Margin="11,5,30,6" VerticalAlignment="Center" IsHitTestVisible="False"/>
-            <Border x:Name="ring" BorderThickness="2" CornerRadius="6" IsHitTestVisible="False"/>
             <Popup x:Name="PART_Popup" Placement="Bottom" AllowsTransparency="True" Focusable="False" IsOpen="{TemplateBinding IsDropDownOpen}">
               <Border Background="%Raised%" BorderBrush="%Line%" BorderThickness="1" CornerRadius="8" Padding="4,4,4,2" Margin="0,4,0,0" MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}">
                 <ScrollViewer MaxHeight="{TemplateBinding MaxDropDownHeight}" VerticalScrollBarVisibility="Auto"><ItemsPresenter/></ScrollViewer>
@@ -193,7 +196,6 @@ $ThemeStyles = @'
             </Popup>
           </Grid>
           <ControlTemplate.Triggers>
-            <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="ring" Property="BorderBrush" Value="%AccentText%"/></Trigger>
             <Trigger Property="IsEnabled" Value="False"><Setter TargetName="root" Property="Opacity" Value="0.5"/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -271,6 +273,8 @@ function Set-Dial($Path, [double]$Share, [int]$Ms = 0) {
 
 function New-ThemedWindow([string]$Xaml) {
     Add-Type -AssemblyName PresentationFramework
+    # якщо в Windows увімкнено «завжди підкреслювати клавіші доступу», обведення лишалося б і після кліку
+    try { [Windows.Input.KeyboardNavigation].GetProperty('AlwaysShowFocusVisual', [Reflection.BindingFlags]'Static,NonPublic').SetValue($null, $false, $null) } catch { }
     $text = $Xaml.Replace('<!--THEME-->', $ThemeStyles)
     foreach ($name in $Theme.Keys) { $text = $text.Replace("%$name%", $Theme[$name]) }
     [xml]$x = $text

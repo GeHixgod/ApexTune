@@ -115,7 +115,7 @@ function New-RestorePoint {
 function Invoke-RestorePoint([int]$Count) {
     $script:Stamp = Get-Date -Format 'yyyyMMdd_HHmmss'
     $script:LogPath = Join-Path $LogDir "ApexTune_log_$($script:Stamp).txt"
-    (Tr 'logHeader' $script:Stamp) | Out-File -FilePath $script:LogPath -Encoding utf8
+    (Tr 'logHeader' $script:Stamp) | Out-File -LiteralPath $script:LogPath -Encoding utf8
     $title = 'Точка відновлення Windows'
     [Console]::Out.WriteLine("##P|0|$($Count + 1)|RUN|$title"); [Console]::Out.Flush()
     Start-Step; Log "> $title" 'Cyan'
@@ -186,7 +186,7 @@ function Invoke-Optimize {
     $script:RunFirst  = @($script:Results | Where-Object { $_ }).Count
     $script:UndoPath  = Join-Path $BackupDir "undo.csv"
     New-Item -ItemType Directory -Path $BackupDir -Force | Out-Null
-    if (-not $script:Stamp) { (Tr 'logHeader' $TS) | Out-File -FilePath $script:LogPath -Encoding utf8 }
+    if (-not $script:Stamp) { (Tr 'logHeader' $TS) | Out-File -LiteralPath $script:LogPath -Encoding utf8 }
 
     Write-Host ""
     Write-Host (Tr 'scanning') -ForegroundColor DarkGray

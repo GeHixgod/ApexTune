@@ -13,24 +13,18 @@ $CleanList = @(
     @{ K = 'bin';      On = $false; T = 'Кошик';                      D = 'Усе, що лежить у Кошику на всіх дисках, зникне назавжди.' }
 )
 
-# Кошик Windows: скільки займає й очищення. Розмір структури залежить від розрядності процесу
-$BinSource = @'
-using System; using System.Runtime.InteropServices;
-namespace ApexTune { public static class Bin {
-  [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern int SHQueryRecycleBinW(string root, IntPtr info);
-  [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern int SHEmptyRecycleBinW(IntPtr owner, string root, uint flags);
-  public static long[] Query() {
-    bool wide = IntPtr.Size == 8; IntPtr p = Marshal.AllocHGlobal(24);
+# Скільки займає Кошик: байти й кількість об'єктів. Працює і в окремому середовищі, тому клас $Api отримує готовим.
+# Розмір структури залежить від розрядності процесу
+$BinSize = {
+    param($Api)
+    $m = [Runtime.InteropServices.Marshal]; $wide = [IntPtr]::Size -eq 8; $p = $m::AllocHGlobal(24)
     try {
-      for (int i = 0; i < 24; i += 4) Marshal.WriteInt32(p, i, 0);
-      Marshal.WriteInt32(p, wide ? 24 : 20);
-      if (SHQueryRecycleBinW(null, p) != 0) return new long[] { 0, 0 };
-      return new long[] { Marshal.ReadInt64(p, wide ? 8 : 4), Marshal.ReadInt64(p, wide ? 16 : 12) };
-    } finally { Marshal.FreeHGlobal(p); }
-  }
-  public static int Empty() { return SHEmptyRecycleBinW(IntPtr.Zero, null, 7); }
-}}
-'@
+        for ($i = 0; $i -lt 24; $i += 4) { $m::WriteInt32($p, $i, 0) }
+        $m::WriteInt32($p, $(if ($wide) { 24 } else { 20 }))
+        if ($Api::SHQueryRecycleBinW([IntPtr]::Zero, $p) -ne 0) { [long]0; [long]0; return }
+        $m::ReadInt64($p, $(if ($wide) { 8 } else { 4 })); $m::ReadInt64($p, $(if ($wide) { 16 } else { 12 }))
+    } finally { $m::FreeHGlobal($p) }
+}
 
 # Папки, від яких рахуються всі шляхи. Порожня змінна середовища не повинна перетворитися на корінь диска
 function Get-CleanDirs {
@@ -91,12 +85,12 @@ $CleanScan = {
 
 # Розміри всіх категорій, для Start-Background
 $CleanMeasure = {
-    param($ScanCode, $SizeCode, $BinCode, [hashtable]$Dirs, [string[]]$Keys)
+    param($ScanCode, $SizeCode, $BinCode, $BinApi, [hashtable]$Dirs, [string[]]$Keys)
     $scan = [scriptblock]::Create($ScanCode); $size = [scriptblock]::Create($SizeCode)
     foreach ($k in $Keys) {
         $bytes = [long]0
         if ($k -eq 'bin') {
-            try { if (-not ('ApexTune.Bin' -as [type])) { Add-Type -TypeDefinition $BinCode }; $bytes = [ApexTune.Bin]::Query()[0] } catch { }
+            try { $bytes = @(& ([scriptblock]::Create($BinCode)) $BinApi)[0] } catch { }
         } else { $paths = @(& $scan $Dirs $k); if ($paths.Count) { $bytes = & $size $paths } }
         [pscustomobject]@{ Key = $k; Size = [long]$bytes }
     }
@@ -138,10 +132,9 @@ $CleanSteps = @{
         $script:StepInfo = if ($size) { "Звільнено $(Format-Size ([Math]::Max([long]0, [long]($size - $left))))." } else { 'Немає чого видаляти.' }
     }
     bin = {
-        if (-not ('ApexTune.Bin' -as [type])) { Add-Type -TypeDefinition $BinSource }
-        $was = [ApexTune.Bin]::Query()
+        $api = Get-BinApi; $was = @(& $BinSize $api)
         if (-not $was[1]) { $script:StepInfo = 'Немає чого видаляти.'; return }
-        $code = [ApexTune.Bin]::Empty(); $left = [ApexTune.Bin]::Query()
+        $code = $api::SHEmptyRecycleBinW([IntPtr]::Zero, [IntPtr]::Zero, 7); $left = @(& $BinSize $api)
         if ($code -ne 0 -and $left[1]) { throw "Windows не очистила Кошик (код $code)." }
         $script:StepInfo = "Звільнено $(Format-Size ([Math]::Max([long]0, [long]($was[0] - $left[0]))))."
     }

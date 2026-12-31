@@ -40,7 +40,7 @@ function Start-Background([scriptblock]$Work, [object[]]$Arguments, [scriptblock
             $task.Shell.Dispose()
         }
         $BackWork.N--
-        try { & $task.Done $result $why } catch { }
+        try { & $task.Done $result $why } catch { Save-Fault 'Відповідь фонової перевірки' $_ }
     })
     $timer.Start()
 }
@@ -93,13 +93,16 @@ function Save-TweakState([string[]]$Keys) {
     try {
         [ordered]@{ App = 'ApexTune'; Windows = $script:WinLabel; Applied = @($Keys | Where-Object { $_ } | Sort-Object -Unique); Choices = Get-PicksFor $Keys } |
             ConvertTo-Json | Set-Content -LiteralPath (Join-Path $Root 'Data\State.json') -Encoding UTF8 -ErrorAction Stop
-    } catch { }
+    } catch { Save-Fault 'Список застосованих пунктів' $_ }
 }
+
+# До 2026.12.20 ES_RESP ставив 0, а тепер ставить 10. Нуль на місці означає старе значення, а не те, що його скинула Windows
+function Test-OldResponse { (Get-RegValue 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile' 'SystemResponsiveness') -eq 0 }
 
 # Повертає @{ Keys; Updated }: чого вже немає та чи змінилася з того часу Windows
 function Get-LostTweaks([string[]]$Now, [string[]]$Known) {
     $state = Get-TweakState
-    $lost = @(if ($state) { $state.Applied | Where-Object { $_ -in $Known -and $_ -notin $Now } })
+    $lost = @(if ($state) { $state.Applied | Where-Object { $_ -in $Known -and $_ -notin $Now -and -not ($_ -eq 'ES_RESP' -and (Test-OldResponse)) } })
     return @{ Keys = $lost; Picks = $(if ($state) { Read-Picks $state.Choices }); Updated = [bool]($state -and $state.Windows -ne $script:WinLabel) }
 }
 
@@ -112,7 +115,7 @@ function Read-RemovedApps {
 function Save-RemovedApps([string[]]$Names) {
     try {
         Set-FileSafely (Join-Path $Root 'Data\RemovedApps.json') ([ordered]@{ App = 'ApexTune'; Windows = $script:WinLabel; Apps = @($Names | Where-Object { $_ -and $BundledApps.Contains($_) } | Sort-Object -Unique) } | ConvertTo-Json)
-    } catch { }
+    } catch { Save-Fault 'Список видалених програм' $_ }
 }
 
 # Після видалення: запам'ятовуємо лише те, чого справді вже немає

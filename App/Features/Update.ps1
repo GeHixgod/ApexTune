@@ -136,7 +136,11 @@ function Start-UpdateInstall {
 }
 
 # Вікно відкрилося: нова версія справна, повертати попередню вже не треба
-function Confirm-Update { try { [IO.File]::Delete((Join-Path $Root 'Data\Update\restore.ps1')) } catch { } }
+function Confirm-Update {
+    $file = Join-Path $Root 'Data\Update\restore.ps1'
+    # якщо файл лишиться, Start.bat наступного разу поверне попередню версію
+    try { if ([IO.File]::Exists($file)) { [IO.File]::Delete($file) } } catch { Save-Fault 'Завершення оновлення' $_ }
+}
 
 # Результат останнього оновлення: '' нічого не було, 'ok' або текст помилки
 function Get-UpdateResult {

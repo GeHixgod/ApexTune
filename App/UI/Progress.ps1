@@ -38,6 +38,7 @@ function Invoke-Job([string]$File) {
         if ($answer) { return $answer }
         return $refuse
     }
+    # навмисно замінює Ask-YN із Common.ps1: консолі тут немає, тому питаємо через вікно
     function Ask-YN([string]$Text) { (Show-Msg $Text 'ApexTune' 'YesNo' 'Question') -eq 'Yes' }
     # консолі немає, тому текстовий запит тут завис би назавжди
     function Read-Host([string]$Prompt) { throw "Фонове завдання не може поставити текстовий запит: $Prompt" }

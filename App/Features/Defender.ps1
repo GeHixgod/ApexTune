@@ -40,7 +40,7 @@ function Set-DefenderOff([string]$Id) {
         $rows = @(Import-Csv -LiteralPath $script:UndoPath -Encoding UTF8)
         $rows[-1].Undone = (Get-Date).ToString('s')
         Set-FileSafely $script:UndoPath ((@($rows | ConvertTo-Csv -NoTypeInformation) -join "`r`n") + "`r`n")
-    } catch { }
+    } catch { Save-Fault 'Журнал відкату' $_ }
     $guard = try { [bool](Get-MpComputerStatus -ErrorAction Stop).IsTamperProtected } catch { $false }
     if ($guard) { Log 'Нічого не змінено: це не дозволяє «Захист від підробки» Windows. ApexTune його не обходить. Змінити можна вручну: «Безпека Windows» → «Захист від вірусів і загроз» → «Керування параметрами».' 'Red' }
     else { Log "Нічого не змінено: Windows не прийняла нове значення.$(if ($why) { " $why" })" 'Red' }

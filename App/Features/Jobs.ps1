@@ -13,7 +13,7 @@ function Enter-Job([string]$File, [string]$Action, [int]$Wait = 3000) {
     try {
         $since = [Diagnostics.Process]::GetCurrentProcess().StartTime.ToUniversalTime().Ticks
         Set-FileSafely $ActiveFile ([ordered]@{ App = 'ApexTune'; Pid = $PID; Since = "$since"; File = $File; Action = $Action } | ConvertTo-Json)
-    } catch { }
+    } catch { Save-Fault 'Позначка про завдання, яке виконується' $_ }
     return $true
 }
 

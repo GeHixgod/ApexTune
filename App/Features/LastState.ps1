@@ -10,7 +10,7 @@ function Save-LastState([hashtable]$State) {
             App = 'ApexTune'; User = $me.User; Machine = $me.Machine; Language = $script:Language; At = ([datetime]$State.At).ToString('s')
             Applied = @($State.Applied | Where-Object { $_ } | Sort-Object); Unsure = $State.Unsure; Useless = $State.Useless; Picks = $State.Picks; Laptop = [bool]$State.Laptop; Pc = $State.Pc
         } | ConvertTo-Json -Depth 4)
-    } catch { }
+    } catch { Save-Fault 'Стан для наступного запуску' $_ }
 }
 
 # $null, якщо показувати нічого: перший запуск, інший обліковий запис чи ПК або зіпсований файл

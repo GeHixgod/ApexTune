@@ -258,7 +258,6 @@ function New-StartupCard($Window, $Entry) {
 }
 
 function Show-StartupPage($Window, $Panel) {
-    Add-Type -AssemblyName System.Drawing
     $Panel.Children.Clear(); $script:StartupCards = @(); $script:StartupHead = $null
     $script:StartupText = New-Object Windows.Controls.TextBlock
     $script:StartupText.TextWrapping = 'Wrap'; $script:StartupText.FontSize = 13; $script:StartupText.Foreground = $Theme.Muted; $script:StartupText.Margin = '0,0,0,10'

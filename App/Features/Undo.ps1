@@ -142,7 +142,7 @@ function Save-UndoRows($Run) {
 # Усі запуски, новіші першими. Rows: записи, які ще можна читати; Data: рядок журналу як він є
 function Get-UndoRuns {
     $me = Get-PcIdentity; $seen = @{}
-    foreach ($d in @(Get-ChildItem -Path $SearchDirs -Directory -Filter 'Backup_*' -ErrorAction SilentlyContinue | Sort-Object Name -Descending)) {
+    foreach ($d in @(Get-ChildItem -LiteralPath $SearchDirs -Directory -Filter 'Backup_*' -ErrorAction SilentlyContinue | Sort-Object Name -Descending)) {
         if ($seen[$d.FullName]) { continue }
         $seen[$d.FullName] = $true
         $file = Join-Path $d.FullName 'undo.csv'
@@ -153,11 +153,14 @@ function Get-UndoRuns {
         $rows = @(); $broken = $false
         if (Test-Path -LiteralPath $file) {
             try {
-                $rows = @(foreach ($r in @(Import-Csv -LiteralPath $file -Encoding UTF8 -ErrorAction Stop)) {
-                    foreach ($c in $UndoColumns) { if (-not $r.PSObject.Properties[$c]) { $r | Add-Member -NotePropertyName $c -NotePropertyValue '' } }
+                $list = @(Import-Csv -LiteralPath $file -Encoding UTF8 -ErrorAction Stop)
+                # стовпці в усіх рядків файлу однакові, тому вистачає глянути на перший
+                $miss = @(if ($list.Count) { $has = $list[0].PSObject.Properties; foreach ($c in $UndoColumns) { if (-not $has[$c]) { $c } } })
+                $rows = @(foreach ($r in $list) {
+                    foreach ($c in $miss) { $r | Add-Member -NotePropertyName $c -NotePropertyValue '' }
                     # останній рядок могло обірвати посеред запису: зміни після нього ще не було
                     if (-not $r.Type -or ($meta -and -not $r.Time)) { continue }
-                    @{ Data = $r; Key = [string](Get-ItemKey $r); Folder = $d.FullName; Id = "$($r.Type)|$($r.Target)|$($r.Name)".ToLowerInvariant() }
+                    @{ Data = $r; Key = $(if ($script:Children[[string]$r.Item]) { [string](Get-ItemKey $r) } else { [string]$r.Item }); Folder = $d.FullName; Id = "$($r.Type)|$($r.Target)|$($r.Name)".ToLowerInvariant() }
                 })
             } catch { $broken = $true }
         }
@@ -165,6 +168,8 @@ function Get-UndoRuns {
         if (-not $rows.Count -and -not $oneWay.Count -and -not $broken) { if ($mark) { $script:RunCache[$d.FullName] = @{ Mark = $mark; Run = @() } }; continue }
         $time = $d.LastWriteTime
         if ($d.Name -match '^Backup_(\d{8}_\d{6})') { try { $time = [datetime]::ParseExact($Matches[1], 'yyyyMMdd_HHmmss', [Globalization.CultureInfo]::InvariantCulture) } catch { } }
+        $keys = @{}; $left = 0
+        foreach ($r in $rows) { $keys[$r.Key] = $true; if (-not $r.Data.Undone) { $left++ } }
         $run = [pscustomobject]@{
             Folder = $d.FullName; File = $file; Time = $time; Rows = $rows; OneWay = $oneWay; Apps = @($meta.Apps | Where-Object { $_ }); Broken = $broken
             Lost = @($meta.Lost | Where-Object { $_ })
@@ -173,8 +178,8 @@ function Get-UndoRuns {
             # інший ПК або перевстановлена Windows: старі значення звідти тут не підходять
             Foreign = [bool]($meta -and $meta.Machine -and $me.Machine -and $meta.Machine -ne $me.Machine)
             OtherUser = [bool]($meta -and $meta.User -and $meta.User -ne $me.User)
-            Count = @($rows | ForEach-Object { $_.Key } | Select-Object -Unique).Count + $oneWay.Count
-            Left = @($rows | Where-Object { -not $_.Data.Undone }).Count
+            Count = $keys.Count + $oneWay.Count
+            Left = $left
         }
         # пошкоджений файл міг бути просто зайнятий: наступного разу спробуємо ще
         if ($mark -and -not $broken) { $script:RunCache[$d.FullName] = @{ Mark = $mark; Run = $run } }
@@ -207,7 +212,9 @@ function Test-UndoRow($Run, $Row) {
 }
 
 function Get-RevertableKeys {
-    @(foreach ($run in @(Get-UndoRuns)) { foreach ($r in $run.Rows) { if ($r.Key -and (Test-UndoRow $run $r)) { $r.Key } } }) | Select-Object -Unique
+    $have = [ordered]@{}
+    foreach ($run in @(Get-UndoRuns)) { foreach ($r in $run.Rows) { if ($r.Key -and -not $have.Contains($r.Key) -and (Test-UndoRow $run $r)) { $have[$r.Key] = $true } } }
+    return @($have.Keys)
 }
 
 # Значок у треї: коли IsPromoted видалено, Провідник одразу сам записує 0. Для нього це те саме: значок сховано

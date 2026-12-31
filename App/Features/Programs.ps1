@@ -8,7 +8,7 @@ function Test-DarkIcon($Source) {
         $img = New-Object Windows.Media.Imaging.FormatConvertedBitmap($Source, [Windows.Media.PixelFormats]::Bgra32, $null, 0)
         $w = $img.PixelWidth; $all = $w * $img.PixelHeight
         $raw = New-Object byte[] ($all * 4); $img.CopyPixels($raw, $w * 4, 0)
-        $step = [Math]::Max(1, [int][Math]::Floor($all / 600)); if ($step % 2 -eq 0) { $step++ }
+        $step = [Math]::Max(1, [int][Math]::Floor($all / 200)); if ($step % 2 -eq 0) { $step++ }
         $seen = 0; $dark = 0
         for ($i = 0; $i -lt $all; $i += $step) {
             $n = $i * 4
@@ -61,8 +61,9 @@ function Get-CatalogIcon($App) {
 }
 
 # Можливі файли зі значком, від найточнішого до загального
-function Get-IconPaths($App) {
-    ([string]$App.DisplayIcon -replace ',\s*-?\d+\s*$', '').Trim(' "')
+function Get-IconPaths($App, [switch]$Own) {
+    # здебільшого програма сама каже, де її значок: тоді решти не шукаємо
+    if ($Own) { return ([string]$App.DisplayIcon -replace ',\s*-?\d+\s*$', '').Trim(' "') }
     if ($App.WindowsInstaller -eq 1) {
         try {
             $wi = New-Object -ComObject WindowsInstaller.Installer
@@ -70,6 +71,10 @@ function Get-IconPaths($App) {
         } catch { }
     }
     # ярлик у меню Пуск з такою самою назвою
+    if ($null -eq $script:Links) {
+        $script:Links = @(Get-ChildItem -Path "$env:ProgramData\Microsoft\Windows\Start Menu", "$env:APPDATA\Microsoft\Windows\Start Menu" -Filter *.lnk -File -Recurse -ErrorAction SilentlyContinue)
+        $script:Shell = New-Object -ComObject WScript.Shell
+    }
     foreach ($link in $script:Links | Where-Object { $App.DisplayName -eq $_.BaseName -or $App.DisplayName -like "$($_.BaseName) *" }) {
         try {
             $s = $script:Shell.CreateShortcut($link.FullName)
@@ -87,6 +92,8 @@ function Get-IconPaths($App) {
 }
 
 function Get-FileIcon([string]$Path) {
+    # потрібно лише тут, тому завантажується з першим значком, а не під час запуску
+    if (-not $script:DrawingReady) { Add-Type -AssemblyName System.Drawing; $script:DrawingReady = $true }
     $icon = if ($Path -match '\.ico$') { New-Object Drawing.Icon($Path, 32, 32) } else { [Drawing.Icon]::ExtractAssociatedIcon($Path) }
     $image = [Windows.Interop.Imaging]::CreateBitmapSourceFromHIcon($icon.Handle, [Windows.Int32Rect]::Empty, [Windows.Media.Imaging.BitmapSizeOptions]::FromEmptyOptions())
     $icon.Dispose()
@@ -94,13 +101,15 @@ function Get-FileIcon([string]$Path) {
 }
 
 function Get-LocalIcon($App) {
-    foreach ($raw in Get-IconPaths $App) {
-        try {
-            $path = [Environment]::ExpandEnvironmentVariables([string]$raw).Trim(' "')
-            # мережеві шляхи пропускаємо; .dll дає порожній значок файлу
-            if (-not $path -or $path.StartsWith('\\') -or $path -match '\.dll$' -or -not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
-            return Get-FileIcon $path
-        } catch { }
+    foreach ($own in $true, $false) {
+        foreach ($raw in Get-IconPaths $App -Own:$own) {
+            try {
+                $path = [Environment]::ExpandEnvironmentVariables([string]$raw).Trim(' "')
+                # мережеві шляхи пропускаємо; .dll дає порожній значок файлу
+                if (-not $path -or $path.StartsWith('\\') -or $path -match '\.dll$' -or -not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
+                return Get-FileIcon $path
+            } catch { }
+        }
     }
     return $null
 }
@@ -375,13 +384,76 @@ function Select-AppCards([string]$Query) {
     return $total
 }
 
+# Додає картки каталогу. $Ms: скільки часу на це є, 0 означає «всі одразу». $true: ще не всі
+function Add-AppCards([int]$Ms = 0) {
+    $pace = [Diagnostics.Stopwatch]::StartNew()
+    while ($script:AppQueue.Count) {
+        if ($Ms -and $pace.ElapsedMilliseconds -gt $Ms) { return $true }
+        $next = $script:AppQueue.Dequeue()
+        if ($next.Title) {
+            $h = New-Object Windows.Controls.TextBlock
+            $h.Text = $next.Title; $h.FontWeight = 'SemiBold'; $h.FontSize = 14; $h.Foreground = $Theme.Soft; $h.Margin = '4,14,0,8'
+            $wrap = New-Object Windows.Controls.WrapPanel
+            [void]$script:AppsPanel.Children.Add($h); [void]$script:AppsPanel.Children.Add($wrap)
+            $script:AppGroups += @{ Head = $h; Wrap = $wrap; Cards = @() }
+            continue
+        }
+        $app = $next.App; $group = $script:AppGroups[-1]
+        $c = New-Object Windows.Controls.CheckBox
+        $row = New-Object Windows.Controls.DockPanel
+        $icon = New-IconTile $app.Name (Get-CatalogIcon $app)
+        $icon.VerticalAlignment = 'Top'
+        [void]$row.Children.Add($icon)
+        $name = New-Object Windows.Controls.TextBlock
+        $name.Text = $app.Name; $name.FontSize = 14
+        $open = $app.Repo -ne ''
+        $info = New-Object Windows.Controls.StackPanel
+        $name.TextWrapping = 'Wrap'
+        [void]$info.Children.Add($name)
+        # заповнюється після фонової перевірки (AppStatus.ps1)
+        $pill = New-Object Windows.Controls.TextBlock
+        $pill.FontSize = 12; $pill.FontWeight = 'SemiBold'; $pill.Foreground = $Theme.AccentText; $pill.Margin = '0,2,0,0'; $pill.TextWrapping = 'Wrap'; $pill.Visibility = 'Collapsed'
+        [void]$info.Children.Add($pill)
+        $about = New-Object Windows.Controls.TextBlock
+        $about.Text = $app.Description; $about.TextWrapping = 'Wrap'; $about.FontSize = 12; $about.Foreground = $Theme.Muted; $about.Margin = '0,3,0,6'
+        [void]$info.Children.Add($about)
+        [void]$row.Children.Add($info)
+        $link = New-Object Windows.Controls.Button
+        $link.Content = if ($open) { 'GitHub ↗' } else { 'Сайт ↗' }
+        $link.Tag = if ($open) { $app.Repo } else { $app.Url }
+        $link.ToolTip = $link.Tag
+        $link.FontSize = 12; $link.Padding = '8,4'; $link.Margin = '-8,0,0,0'; $link.Background = 'Transparent'; $link.Foreground = $Theme.AccentText; $link.VerticalAlignment = 'Center'
+        # explorer.exe відкриває браузер без прав адміністратора
+        $link.Add_Click({ Start-Process explorer.exe $this.Tag })
+        $update = New-Object Windows.Controls.Button
+        $update.Tag = $app; $update.Visibility = 'Collapsed'
+        $update.FontSize = 12; $update.Padding = '10,4'; $update.Margin = '0,0,16,0'; $update.Background = $Theme.Accent; $update.Foreground = $Theme.OnAccent
+        $update.Add_Click({
+            if (-not $script:StartGuiJob) { return }
+            if ((Show-Msg "Оновити $($this.Tag.Name)? Якщо програма відкрита, збережіть роботу й закрийте її." 'ApexTune' 'YesNo' 'Question') -ne 'Yes') { return }
+            & $script:StartGuiJob @{ Action = 'update'; Install = @($this.Tag.Id) }
+        })
+        $buttons = New-Object Windows.Controls.WrapPanel
+        [void]$buttons.Children.Add($update)
+        [void]$buttons.Children.Add($link)
+        [void]$info.Children.Add($buttons)
+        $script:AppCards[$app.Id] = @{ Pill = $pill; Update = $update }
+        $c.Content = $row; $c.VerticalContentAlignment = 'Top'; $c.Margin = '0,0,8,8'; $c.Foreground = $script:Win.Foreground; $c.Uid = $app.Id
+        $c.Tag = "$($app.Name) $($app.Description) $($app.Group) $($app.Id)"
+        [Windows.Automation.AutomationProperties]::SetName($c, $app.Name)
+        $c.Add_Checked($script:UpdateInstall); $c.Add_Unchecked($script:UpdateInstall)
+        $script:AppBoxes += $c; $group.Cards += $c
+        [void]$group.Wrap.Children.Add($c)
+    }
+    if ($Ms) { return $false }
+}
+
+# Готує розділ «Програми» без карток. Картки додає Add-AppCards
 function Initialize-AppPages($Window, $AppsPanel) {
+    if ($null -ne $script:AppQueue) { return }
     $script:Win = $Window
     $script:AppBoxes = @(); $script:AppGroups = @()
     if (-not $script:IconCache) { $script:IconCache = @{} }
-    Add-Type -AssemblyName System.Drawing
-    $script:Shell = New-Object -ComObject WScript.Shell
-    $script:Links = @(Get-ChildItem -Path "$env:ProgramData\Microsoft\Windows\Start Menu", "$env:APPDATA\Microsoft\Windows\Start Menu" -Filter *.lnk -File -Recurse -ErrorAction SilentlyContinue)
     $note = New-Object Windows.Controls.TextBlock
     $note.Text = if (Get-Command winget.exe -ErrorAction SilentlyContinue) { 'Встановлення через winget. Позначаючи програми, ви приймаєте їхні ліцензії та умови джерела winget.' } else { 'winget не знайдено: перед встановленням програм він завантажиться з Microsoft (потрібен інтернет).' }
     $note.TextWrapping = 'Wrap'; $note.FontSize = 13; $note.Foreground = $Theme.Muted; $note.Margin = '0,0,0,6'
@@ -390,61 +462,8 @@ function Initialize-AppPages($Window, $AppsPanel) {
     $script:AppStatusText.Foreground = $Theme.AccentText; $script:AppStatusText.FontSize = 13; $script:AppStatusText.TextWrapping = 'Wrap'; $script:AppStatusText.Margin = '0,0,0,4'
     [void]$AppsPanel.Children.Add($script:AppStatusText)
     $script:AppCards = @{}
-    foreach ($group in $script:AppList | Group-Object Group) {
-        $h = New-Object Windows.Controls.TextBlock
-        $h.Text = $group.Name; $h.FontWeight = 'SemiBold'; $h.FontSize = 14; $h.Foreground = $Theme.Soft; $h.Margin = '4,14,0,8'
-        [void]$AppsPanel.Children.Add($h)
-        $wrap = New-Object Windows.Controls.WrapPanel
-        $cards = @()
-        foreach ($app in $group.Group) {
-            $c = New-Object Windows.Controls.CheckBox
-            $row = New-Object Windows.Controls.DockPanel
-            $icon = New-IconTile $app.Name (Get-CatalogIcon $app)
-            $icon.VerticalAlignment = 'Top'
-            [void]$row.Children.Add($icon)
-            $name = New-Object Windows.Controls.TextBlock
-            $name.Text = $app.Name; $name.FontSize = 14
-            $open = $app.Repo -ne ''
-            $info = New-Object Windows.Controls.StackPanel
-            $name.TextWrapping = 'Wrap'
-            [void]$info.Children.Add($name)
-            # заповнюється після фонової перевірки (AppStatus.ps1)
-            $pill = New-Object Windows.Controls.TextBlock
-            $pill.FontSize = 12; $pill.FontWeight = 'SemiBold'; $pill.Foreground = $Theme.AccentText; $pill.Margin = '0,2,0,0'; $pill.TextWrapping = 'Wrap'; $pill.Visibility = 'Collapsed'
-            [void]$info.Children.Add($pill)
-            $about = New-Object Windows.Controls.TextBlock
-            $about.Text = $app.Description; $about.TextWrapping = 'Wrap'; $about.FontSize = 12; $about.Foreground = $Theme.Muted; $about.Margin = '0,3,0,6'
-            [void]$info.Children.Add($about)
-            [void]$row.Children.Add($info)
-            $link = New-Object Windows.Controls.Button
-            $link.Content = if ($open) { 'GitHub ↗' } else { 'Сайт ↗' }
-            $link.Tag = if ($open) { $app.Repo } else { $app.Url }
-            $link.ToolTip = $link.Tag
-            $link.FontSize = 12; $link.Padding = '8,4'; $link.Margin = '-8,0,0,0'; $link.Background = 'Transparent'; $link.Foreground = $Theme.AccentText; $link.VerticalAlignment = 'Center'
-            # explorer.exe відкриває браузер без прав адміністратора
-            $link.Add_Click({ Start-Process explorer.exe $this.Tag })
-            $update = New-Object Windows.Controls.Button
-            $update.Tag = $app; $update.Visibility = 'Collapsed'
-            $update.FontSize = 12; $update.Padding = '10,4'; $update.Margin = '0,0,16,0'; $update.Background = $Theme.Accent; $update.Foreground = $Theme.OnAccent
-            $update.Add_Click({
-                if (-not $script:StartGuiJob) { return }
-                if ((Show-Msg "Оновити $($this.Tag.Name)? Якщо програма відкрита, збережіть роботу й закрийте її." 'ApexTune' 'YesNo' 'Question') -ne 'Yes') { return }
-                & $script:StartGuiJob @{ Action = 'update'; Install = @($this.Tag.Id) }
-            })
-            $buttons = New-Object Windows.Controls.WrapPanel
-            [void]$buttons.Children.Add($update)
-            [void]$buttons.Children.Add($link)
-            [void]$info.Children.Add($buttons)
-            $script:AppCards[$app.Id] = @{ Pill = $pill; Update = $update }
-            $c.Content = $row; $c.VerticalContentAlignment = 'Top'; $c.Margin = '0,0,8,8'; $c.Foreground = $Window.Foreground; $c.Uid = $app.Id
-            $c.Tag = "$($app.Name) $($app.Description) $($app.Group) $($app.Id)"
-            [Windows.Automation.AutomationProperties]::SetName($c, $app.Name)
-            $script:AppBoxes += $c; $cards += $c
-            [void]$wrap.Children.Add($c)
-        }
-        [void]$AppsPanel.Children.Add($wrap)
-        $script:AppGroups += @{ Head = $h; Wrap = $wrap; Cards = $cards }
-    }
+    $script:AppsPanel = $AppsPanel; $script:AppQueue = New-Object Collections.Queue
+    foreach ($group in $script:AppList | Group-Object Group) { $script:AppQueue.Enqueue(@{ Title = $group.Name }); foreach ($app in $group.Group) { $script:AppQueue.Enqueue(@{ App = $app }) } }
     # картки займають усю ширину: стільки колонок, скільки вміщується
     $AppsPanel.Add_SizeChanged({
         $columns = [Math]::Max(1, [Math]::Floor($this.ActualWidth / 340))
@@ -457,7 +476,6 @@ function Initialize-AppPages($Window, $AppsPanel) {
         $script:InstallBtn.IsEnabled = $n -gt 0
         $script:Win.FindName('BtnAppsClear').IsEnabled = $n -gt 0
     }
-    foreach ($c in $script:AppBoxes) { $c.Add_Checked($script:UpdateInstall); $c.Add_Unchecked($script:UpdateInstall) }
     $Window.FindName('BtnAppsClear').Add_Click({ foreach ($c in $script:AppBoxes) { $c.IsChecked = $false } })
     & $script:UpdateInstall
     $Window.FindName('BtnUpdateAll').Add_Click({
@@ -465,7 +483,6 @@ function Initialize-AppPages($Window, $AppsPanel) {
         if ((Show-Msg 'Оновити всі програми на ПК, для яких winget має новішу версію? Збережіть роботу: деякі програми можуть закритися або перезапуститися.' 'ApexTune' 'YesNo' 'Question') -ne 'Yes') { return }
         & $script:StartGuiJob @{ Action = 'updateall' }
     })
-    Start-AppStatus
     $script:InstallBtn.Add_Click({
         $ids = @($script:AppBoxes | Where-Object { $_.IsChecked } | ForEach-Object { $_.Uid })
         if (-not $ids) { (Show-Msg ('Позначте хоча б одну програму.') ('ApexTune')) | Out-Null; return }

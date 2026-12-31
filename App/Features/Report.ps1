@@ -37,7 +37,7 @@ function New-ProblemReport([string[]]$Applied, [string]$Note, [string[]]$Unknown
         if ($Unknown) { $lines += '', 'Не вдалося перевірити:', (($Unknown | Sort-Object) -join ', ') }
         [IO.File]::WriteAllText((Join-Path $stage 'info.txt'), (Hide-PrivateData ($lines -join "`r`n") $names), $utf)
         $logs = @(Get-ChildItem -LiteralPath $LogDir -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^ApexTune_.*\.(txt|json)$' } | Sort-Object LastWriteTime -Descending | Select-Object -First 10)
-        $logs += @(Get-ChildItem -LiteralPath $LogDir -Filter 'startup.txt' -File -ErrorAction SilentlyContinue)
+        foreach ($n in 'startup.txt', 'errors.txt') { $logs += @(Get-ChildItem -LiteralPath $LogDir -Filter $n -File -ErrorAction SilentlyContinue) }
         foreach ($f in $logs) {
             $all = @(Get-Content -LiteralPath $f.FullName -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 2000)
             [IO.File]::WriteAllText((Join-Path $stage $f.Name), (Hide-PrivateData ($all -join "`r`n") $names), $utf)

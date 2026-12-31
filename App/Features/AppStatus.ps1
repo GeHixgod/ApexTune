@@ -45,7 +45,7 @@ function Get-AppStatus {
                 if ($id) { $status[$id] = @{ Version = [string]$p.Version; Available = '' } }
             }
             $exported = $true
-        } catch { } finally { Remove-Item -LiteralPath $json -Force -ErrorAction SilentlyContinue }
+        } catch { Save-Fault 'Список програм від winget' $_ } finally { Remove-Item -LiteralPath $json -Force -ErrorAction SilentlyContinue }
         if ($status.Count) {
             $have = @($status.Keys)
             $new = ConvertFrom-WingetTable @(& $winget upgrade --accept-source-agreements 2>$null) $have
@@ -77,15 +77,29 @@ function Get-AppStatus {
 }
 
 # --- частина головного вікна ---
+# Відповідь із минулого разу: її видно одразу, поки winget шукає нову. Лише для показу
+$AppsFile = Join-Path $Root 'Data\Apps.json'
+function Show-LastApps {
+    try {
+        $was = [IO.File]::ReadAllText($AppsFile) | ConvertFrom-Json -ErrorAction Stop; $me = Get-PcIdentity
+        if ($was.User -ne $me.User -or $was.Machine -ne $me.Machine -or -not @($was.Status.Apps).Count) { return $false }
+        Update-AppCards $was.Status
+        return $true
+    } catch { return $false }
+}
+
 function Start-AppStatus {
     if (-not $script:AppCards -or ($script:AppScan -and -not $script:AppScan.Done)) { return }
     $file = Join-Path $env:TEMP ("ApexTune_status_{0}.xml" -f [guid]::NewGuid().ToString('N'))
-    $script:AppStatusText.Text = 'Перевіряю, що вже встановлено…'
+    # після встановлення чи видалення на картках уже є новіший стан
+    $known = if ($script:AppsShown) { $false } else { Show-LastApps }
+    $script:AppsShown = $true
+    $script:AppStatusText.Text = if ($known) { 'Показано стан із минулого разу. Перевіряю, чи щось змінилося…' } else { 'Перевіряю, що вже встановлено…' }
     try {
         @{ Action = 'appstatus'; GuiPid = $PID } | Export-Clixml -LiteralPath $file
         $proc = Start-Process powershell.exe -PassThru -WindowStyle Hidden -RedirectStandardOutput "$file.log" -RedirectStandardError "$file.err" -ErrorAction Stop `
             -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $Root 'ApexTune.ps1')`" -JobFile `"$file`""
-    } catch { $script:AppStatusText.Text = 'Не вдалося перевірити встановлені програми.'; return }
+    } catch { Save-Fault 'Запуск перевірки встановлених програм' $_; $script:AppStatusText.Text = 'Не вдалося перевірити встановлені програми.'; return }
     $timer = New-Object Windows.Threading.DispatcherTimer
     $timer.Interval = [TimeSpan]::FromMilliseconds(500)
     $script:AppScan = @{ File = $file; Process = $proc; Timer = $timer; Started = Get-Date; Done = $false }
@@ -96,8 +110,11 @@ function Start-AppStatus {
         $s.Timer.Stop(); $s.Done = $true
         try {
             if ($late -and -not $s.Process.HasExited) { $s.Process.Kill() }
-            Update-AppCards (Get-Content -LiteralPath "$($s.File).json" -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json)
-        } catch { $script:AppStatusText.Text = 'Не вдалося перевірити встановлені програми.' }
+            $status = Get-Content -LiteralPath "$($s.File).json" -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json
+            Update-AppCards $status
+            $me = Get-PcIdentity
+            try { Set-FileSafely $AppsFile ([ordered]@{ User = $me.User; Machine = $me.Machine; Status = $status } | ConvertTo-Json -Depth 5) } catch { Save-Fault 'Стан програм для наступного разу' $_ }
+        } catch { Save-Fault 'Перевірка встановлених програм' $_; $script:AppStatusText.Text = 'Не вдалося перевірити встановлені програми.' }
         Remove-Item -Path "$($s.File)*" -Force -ErrorAction SilentlyContinue
     })
     $timer.Start()

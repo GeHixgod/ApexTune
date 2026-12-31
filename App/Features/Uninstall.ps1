@@ -296,18 +296,17 @@ function Remove-RegValue([string]$Path, [string]$Name) {
 
 # Переносить файл або папку в Кошик без власних вікон Windows
 function Move-ToRecycleBin([string]$Path) {
-    if (-not ('ApexTune.Bin' -as [type])) {
-        Add-Type -TypeDefinition @'
-using System; using System.Runtime.InteropServices;
-namespace ApexTune { public static class Bin {
-  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct Op { public IntPtr hwnd; public uint func; public string from; public string to; public ushort flags; public bool aborted; public IntPtr map; public string title; }
-  [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern int SHFileOperationW(ref Op op);
-  // видалити; у Кошик, без запитань, без вікна прогресу, без вікон помилок
-  public static int Send(string path) { var op = new Op { func = 3, from = path + "\0\0", flags = 0x40 | 0x10 | 0x4 | 0x400 }; int code = SHFileOperationW(ref op); return code != 0 ? code : (op.aborted ? -1 : 0); }
-}}
-'@
-    }
-    $code = [ApexTune.Bin]::Send($Path)
+    $api = Get-BinApi; $m = [Runtime.InteropServices.Marshal]; $wide = [IntPtr]::Size -eq 8
+    # SHFILEOPSTRUCTW: дія, шлях із двома нулями наприкінці, прапорці. У 32-розрядному процесі поля стоять щільно
+    $op = $m::AllocHGlobal(56); $from = $m::StringToHGlobalUni("$Path`0`0")
+    try {
+        for ($i = 0; $i -lt 56; $i += 4) { $m::WriteInt32($op, $i, 0) }
+        # видалити; у Кошик, без запитань, без вікна прогресу, без вікон помилок
+        $m::WriteInt32($op, $(if ($wide) { 8 } else { 4 }), 3)
+        $m::WriteIntPtr($op, $(if ($wide) { 16 } else { 8 }), $from)
+        $m::WriteInt16($op, $(if ($wide) { 32 } else { 16 }), [int16](0x40 -bor 0x10 -bor 0x4 -bor 0x400))
+        $code = $api::SHFileOperationW($op)
+    } finally { $m::FreeHGlobal($op); $m::FreeHGlobal($from) }
     if (Test-Path -LiteralPath $Path) { throw "файл зайнятий іншою програмою або немає доступу (код $code)." }
 }
 
@@ -470,6 +469,7 @@ function New-InstalledCard($Panel, $app) {
 }
 
 function Show-InstalledPage($Panel) {
+    $script:Links = $null   # ярлики могли змінитися
     if ($script:IconTimer) { $script:IconTimer.Stop() }
     $Panel.Children.Clear()
     $script:InstalledCards = @(); $script:InstalledChecks = @(); $script:StoreHead = $null; $script:IconQueue = New-Object Collections.Queue

@@ -1,6 +1,6 @@
 ﻿#Requires -Version 5.1
 # =====================================================================
-#  ApexTune 2026.12.19 - збалансована оптимізація Windows 11
+#  ApexTune 2026.12.20 - збалансована оптимізація Windows 11
 #  Одноразові інструменти обслуговування запускаються лише вручну та можуть не мати відкату.
 #  Графічне вікно: позначте потрібні твіки та натисніть «Застосувати» або «Історію змін»
 #
@@ -14,7 +14,8 @@ trap { if ($JobFile) { [Console]::Error.WriteLine("$_ $($_.InvocationInfo.Positi
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 . (Join-Path $PSScriptRoot 'App\Core\Lang.ps1')
 Set-AppLanguage $PSScriptRoot (Get-AppLanguage $PSScriptRoot)
-. (Import-AppFile (Join-Path $PSScriptRoot 'App\Core\Strings.ps1'))
+$textFile = 'App\Core\Strings.ps1'
+. (Import-AppFile (Join-Path $PSScriptRoot $textFile))
 
 # ---------------------------------------------------------------------
 #  Перевірка прав Адміністратора
@@ -49,7 +50,7 @@ if (-not $JobFile) {
     }
 }
 
-$AppVersion = '2026.12.19'
+$AppVersion = '2026.12.20'
 $script:AutoResumeSetup = [bool]$AutoResume
 if ($AutoResume) {
     try { Unregister-ScheduledTask -TaskName 'ApexTune-ContinueSetup' -Confirm:$false -ErrorAction SilentlyContinue } catch {}
@@ -68,8 +69,8 @@ $SearchDirs = @($BackupRoot, $Root, $DataDir) + $OldDirs | Select-Object -Unique
 $script:Scan = $false; $script:Pending = 0; $script:Skipped = 0
 $script:RunDone = $false
 
+# тексти з $textFile уже підключено вище; знову вони потрібні лише іншою мовою
 $appFiles = @(
-    'App\Core\Strings.ps1'
     'App\Core\Common.ps1'
     'App\Tweaks\Blocks.ps1'
     'App\Tweaks\Items.ps1'
@@ -113,6 +114,8 @@ $appFiles = @(
 )
 # прихований процес вікон не показує: їхній код йому не потрібен, а читається він найдовше
 if ($JobFile) { $appFiles = @($appFiles | Where-Object { $_ -notmatch '\\(Gui|HelpPage|ApplyDialogs|UndoDialog|CompareDialog|Taskbar|LastState|Timing)\.ps1$' }) }
+# перевірка встановлених програм іде щоразу з розділом «Програми» й решти коду не потребує
+if ($JobFile -like '*ApexTune_status_*') { $appFiles = @($appFiles | Where-Object { $_ -match '\\(Common|Jobs|Programs|AppStatus|Uninstall|Progress)\.ps1$' }) }
 
 # Усі операції запускаються з головного вікна. Після зміни мови код завантажується ще раз і вікно відкривається знову.
 $script:Carry = $null
@@ -123,5 +126,5 @@ do {
     if (-not $script:Carry) { Save-AppLanguage $Root $script:Language }
     $script:GuiSel = $null
     [void](Show-Gui)
-    if ($script:NextLanguage) { Save-AppLanguage $Root $script:NextLanguage; Set-AppLanguage $Root $script:NextLanguage; $script:AutoResumeSetup = $false }
+    if ($script:NextLanguage) { Save-AppLanguage $Root $script:NextLanguage; Set-AppLanguage $Root $script:NextLanguage; . (Import-AppFile (Join-Path $Root $textFile)) }
 } while ($script:NextLanguage)
