@@ -102,7 +102,9 @@ function Test-OldResponse { (Get-RegValue 'HKLM:\SOFTWARE\Microsoft\Windows NT\C
 # Повертає @{ Keys; Updated }: чого вже немає та чи змінилася з того часу Windows
 function Get-LostTweaks([string[]]$Now, [string[]]$Known) {
     $state = Get-TweakState
-    $lost = @(if ($state) { $state.Applied | Where-Object { $_ -in $Known -and $_ -notin $Now -and -not ($_ -eq 'ES_RESP' -and (Test-OldResponse)) } })
+    # програму видалили: її правила нікуди не злетіли
+    $gone = @(Get-AbsentApps)
+    $lost = @(if ($state) { $state.Applied | Where-Object { $_ -in $Known -and $_ -notin $Now -and $_ -notin $gone -and -not ($_ -eq 'ES_RESP' -and (Test-OldResponse)) } })
     return @{ Keys = $lost; Picks = $(if ($state) { Read-Picks $state.Choices }); Updated = [bool]($state -and $state.Windows -ne $script:WinLabel) }
 }
 
@@ -140,6 +142,9 @@ function Get-ReturnedApps($Runs) {
 }
 
 # --- нова версія ApexTune ---
+# Номер для людини: 2027.1.1.1 (виправлення 2027.1.1) у вікні лишається 2027.1.1
+function Get-ShownVersion([string]$Version) { ($Version -split '\.' | Select-Object -First 3) -join '.' }
+
 $ReleaseCheck = {
     param($Current)
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12

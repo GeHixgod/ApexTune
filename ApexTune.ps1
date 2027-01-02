@@ -1,6 +1,6 @@
 ﻿#Requires -Version 5.1
 # =====================================================================
-#  ApexTune 2027.1.1 - збалансована оптимізація Windows 11
+#  ApexTune 2027.1.3 - збалансована оптимізація Windows 11
 #  Одноразові інструменти обслуговування запускаються лише вручну та можуть не мати відкату.
 #  Графічне вікно: позначте потрібні твіки та натисніть «Застосувати» або «Історію змін»
 #
@@ -50,7 +50,8 @@ if (-not $JobFile) {
     }
 }
 
-$AppVersion = '2027.1.1'
+# четверте число означає виправлення тієї самої версії: вікно його не показує
+$AppVersion = '2027.1.2'
 $script:AutoResumeSetup = [bool]$AutoResume
 if ($AutoResume) {
     try { Unregister-ScheduledTask -TaskName 'ApexTune-ContinueSetup' -Confirm:$false -ErrorAction SilentlyContinue } catch {}
@@ -76,6 +77,7 @@ $appFiles = @(
     'App\Tweaks\Items.ps1'
     'App\Tweaks\Split.ps1'
     'App\Tweaks\Cards.ps1'
+    'App\Tweaks\Sets.ps1'
     'App\Features\Optimize.ps1'
     'App\Features\Undo.ps1'
     'App\Features\Details.ps1'
@@ -90,6 +92,8 @@ $appFiles = @(
     'App\Features\Edge.ps1'
     'App\Features\WindowsAI.ps1'
     'App\Features\Defender.ps1'
+    'App\Features\AppData.ps1'
+    'App\Features\Crash.ps1'
     'App\Features\Uac.ps1'
     'App\Features\Programs.ps1'
     'App\Features\AppStatus.ps1'
@@ -107,13 +111,14 @@ $appFiles = @(
     'App\UI\Taskbar.ps1'
     'App\UI\ApplyDialogs.ps1'
     'App\UI\UndoDialog.ps1'
+    'App\UI\ViewDialog.ps1'
     'App\UI\CompareDialog.ps1'
     'App\UI\HelpPage.ps1'
     'App\UI\Gui.ps1'
     'App\UI\Progress.ps1'
 )
 # прихований процес вікон не показує: їхній код йому не потрібен, а читається він найдовше
-if ($JobFile) { $appFiles = @($appFiles | Where-Object { $_ -notmatch '\\(Gui|HelpPage|ApplyDialogs|UndoDialog|CompareDialog|Taskbar|LastState|Timing)\.ps1$' }) }
+if ($JobFile) { $appFiles = @($appFiles | Where-Object { $_ -notmatch '\\(Gui|Sets|HelpPage|ApplyDialogs|UndoDialog|ViewDialog|CompareDialog|Taskbar|LastState|Timing|Crash)\.ps1$' }) }
 # перевірка встановлених програм іде щоразу з розділом «Програми» й решти коду не потребує
 if ($JobFile -like '*ApexTune_status_*') { $appFiles = @($appFiles | Where-Object { $_ -match '\\(Common|Jobs|Programs|AppStatus|Uninstall|Progress)\.ps1$' }) }
 

@@ -120,7 +120,8 @@ function Find-Leftovers($App) {
 
     # папка самої програми
     $places = @([Environment]::ExpandEnvironmentVariables([string]$App.InstallLocation).Trim(' "'))
-    foreach ($c in $App.DisplayIcon, $App.UninstallString) {
+    # значок і команда видалення гри лежать у папці лаунчера: вона потрібна іншим іграм
+    foreach ($c in $(if (-not (Test-LauncherApp $App)) { $App.DisplayIcon, $App.UninstallString })) {
         $f = Get-CommandPath ([string]$c)
         if ($f -and $f -match '^[A-Za-z]:\\' ) { $places += Split-Path $f }
     }
@@ -218,6 +219,34 @@ function Wait-Uninstaller($Process, [string]$Key) {
     }
 }
 
+# Ігри Steam, Epic Games, Ubisoft і Riot видаляє лаунчер: команда лише відкриває його вікно
+function Test-LauncherApp($App) {
+    $cmd = [string]$App.UninstallString
+    return $cmd -match '(?i)(?:^|[\s"])(?!https?:)[a-z][a-z.+-]+://' -or $cmd -match '(?i)\\RiotClientServices\.exe"?\s+\S'
+}
+
+# Чекає, доки лаунчер прибере гру зі списку встановлених: сам він після цього лишається відкритим.
+# Повертає removed, late (за $Minutes хвилин нічого не змінилося) або cancel
+function Wait-Launcher($App, [int]$Minutes = 10) {
+    $stop = { $script:Ctl -and (Test-Path -LiteralPath "$($script:Ctl).cancel") }
+    $end = (Get-Date).AddMinutes($Minutes); $said = [datetime]::MinValue
+    while (Test-Path -LiteralPath $App.Key) {
+        if (& $stop) { return 'cancel' }
+        if ((Get-Date) -gt $end) { return 'late' }
+        if (((Get-Date) - $said).TotalSeconds -ge 5) { $said = Get-Date; [Console]::Out.WriteLine('##W|0|Підтвердьте видалення у вікні лаунчера. Чекаю, доки гра зникне. Якщо передумали, натисніть «Зупинити».'); [Console]::Out.Flush() }
+        Start-Sleep -Seconds 1
+    }
+    # запис уже зник, але файли лаунчер може ще видаляти: чекаємо, доки папка зникне або перестане меншати
+    $folder = [Environment]::ExpandEnvironmentVariables([string]$App.InstallLocation).Trim(' "')
+    $end = (Get-Date).AddMinutes(5); $size = [long]-1; $same = 0
+    while ($folder -and $same -lt 3 -and (Get-Date) -lt $end -and (Test-Path -LiteralPath $folder) -and -not (& $stop)) {
+        [Console]::Out.WriteLine('##W|0|Чекаю, доки лаунчер видалить файли гри…'); [Console]::Out.Flush()
+        $now = [long](Get-FolderSize $folder); if ($now -eq $size) { $same++ } else { $same = 0; $size = $now }
+        Start-Sleep -Seconds 2
+    }
+    return 'removed'
+}
+
 function Send-UninstallResult($App, [bool]$Removed, $Items, [string]$Note = '') {
     $json = ConvertTo-Json -InputObject @{ Name = $App.DisplayName; Removed = $Removed; Note = $Note; Items = @($Items); App = $App } -Depth 5 -Compress
     [Console]::Out.WriteLine("##U|$([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($json)))"); [Console]::Out.Flush()
@@ -259,15 +288,15 @@ function Uninstall-App($App) {
             $p = @{ FilePath = $exe }
             if ($arg) { $p.ArgumentList = $arg }
             $process = Start-Process @p -PassThru -ErrorAction Stop
-            # гру видаляє її лаунчер, який після цього лишається відкритим
-            if ($arg -match '^\S*[a-z][a-z.]+://') {
+            if (Test-LauncherApp $App) {
                 Log '    Завершіть видалення у вікні лаунчера.' 'Yellow'
-                Send-UninstallResult $App $false @() 'Завершіть видалення у вікні лаунчера.'
-                return
+                $state = Wait-Launcher $App
+            } else {
+                Log '    Завершіть видалення у вікні деінсталятора.'
+                $state = Wait-Uninstaller $process $App.Key
             }
-            Log '    Завершіть видалення у вікні деінсталятора.'
-            $state = Wait-Uninstaller $process $App.Key
         }
+        if ($state -eq 'late') { Log '    Гра досі у списку встановлених: видалення в лаунчері не підтверджено або ще триває. Залишки не шукаю.' 'DarkYellow'; Send-UninstallResult $App $false @() 'Гра досі у списку встановлених. Завершіть видалення в лаунчері.'; return }
         if ($state -eq 'cancel') { Log '    Очікування зупинено. Вікно деінсталятора можна закрити самостійно.' 'DarkYellow'; Send-UninstallResult $App $false @() 'Очікування зупинено.'; return }
         if ($state -eq 'kept') { Log '    Програма ще у списку встановлених: видалення скасовано або не завершено. Залишки не шукаю.' 'DarkYellow'; Send-UninstallResult $App $false @() 'Видалення скасовано або не завершено.'; return }
         Log '    Шукаю залишки…'
@@ -468,25 +497,38 @@ function New-InstalledCard($Panel, $app) {
     return $card
 }
 
+# Додає картки з черги. $Ms: скільки часу на це є, 0 означає «всі одразу»
+function Add-InstalledCards([int]$Ms = 0) {
+    $view = $script:InstalledView; $pace = [Diagnostics.Stopwatch]::StartNew()
+    while ($view.Queue.Count -and (-not $Ms -or $pace.ElapsedMilliseconds -lt $Ms)) { [void]$view.Rows.Children.Add((New-InstalledCard $view.Panel $view.Queue.Dequeue())) }
+}
+
+function Show-InstalledNote {
+    $view = $script:InstalledView
+    $view.Note.Text = if ($null -eq $view.Extra) { "Програм: $($view.Count). Шукаю програми з Microsoft Store…" } else { "Програм: $($view.Count), з Microsoft Store: $($view.Extra)." }
+}
+
 function Show-InstalledPage($Panel) {
     $script:Links = $null   # ярлики могли змінитися
     if ($script:IconTimer) { $script:IconTimer.Stop() }
     $Panel.Children.Clear()
     $script:InstalledCards = @(); $script:InstalledChecks = @(); $script:StoreHead = $null; $script:IconQueue = New-Object Collections.Queue
-    $list = @(Get-InstalledApps)
     $note = New-Object Windows.Controls.TextBlock
-    $note.Text = "Програм: $($list.Count). Шукаю програми з Microsoft Store…"
+    $note.Text = 'Читаю список програм…'
     $note.TextWrapping = 'Wrap'; $note.FontSize = 13; $note.Foreground = $Theme.Muted; $note.Margin = '0,0,0,10'
     [void]$Panel.Children.Add($note)
-    foreach ($app in $list) { [void]$Panel.Children.Add((New-InstalledCard $Panel $app)) }
+    $rows = New-Object Windows.Controls.StackPanel
+    [void]$Panel.Children.Add($rows)
     $store = New-Object Windows.Controls.StackPanel
     [void]$Panel.Children.Add($store)
-    $script:InstalledView = @{ Panel = $Panel; Note = $note; Store = $store; Count = $list.Count }
+    $script:InstalledView = @{ Panel = $Panel; Note = $note; Rows = $rows; Store = $store; Count = 0; Extra = $null; Listed = $false; Queue = New-Object Collections.Queue }
     & $script:UpdateUninstall
     # значки читаються з файлів програм, тому з'являються вже після списку
     $script:IconTimer = New-Object Windows.Threading.DispatcherTimer([Windows.Threading.DispatcherPriority]::Background)
     $script:IconTimer.Interval = [TimeSpan]::FromMilliseconds(15)
     $script:IconTimer.Add_Tick({
+        # спершу картки, по кілька за раз: вікно весь час відповідає
+        if ($script:InstalledView.Queue.Count) { Add-InstalledCards 15; return }
         if (-not $script:IconQueue.Count) { $this.Stop(); return }
         $q = $script:IconQueue.Dequeue()
         try {
@@ -494,14 +536,26 @@ function Show-InstalledPage($Panel) {
             if ($source) { $new = New-IconTile $q.App.DisplayName $source; $new.VerticalAlignment = 'Center'; $q.Row.Children.RemoveAt(1); $q.Row.Children.Insert(1, $new) }
         } catch { }
     })
-    $script:IconTimer.Start()
+    Start-Background { Get-InstalledApps } @() {
+        param($Result, $Failure)
+        $view = $script:InstalledView
+        if ($view.Listed -or -not $view.Panel.Children.Contains($view.Rows)) { return }
+        $view.Listed = $true; $view.Count = $Result.Count
+        foreach ($app in $Result) { $view.Queue.Enqueue($app) }
+        # перший екран видно одразу
+        Add-InstalledCards 40
+        Show-InstalledNote
+        if ($Failure) { $view.Note.Text = "Не вдалося прочитати список програм: $Failure" }
+        if ($script:ShowInstalled) { & $script:ShowInstalled }
+        $script:IconTimer.Start()
+    } @('Get-InstalledApps') @{ UninstallKeys = $script:UninstallKeys } 60
     Start-Background $StoreScan @($PackageInfo.ToString()) {
         param($Result)
         $view = $script:InstalledView
         # сторінку вже побудовано заново: результат стосується старої
         if ($view.Done -or -not $view.Panel.Children.Contains($view.Store)) { return }
         $view.Done = $true
-        $view.Note.Text = "Програм: $($view.Count), з Microsoft Store: $($Result.Count)."
+        $view.Extra = $Result.Count; if ($view.Listed) { Show-InstalledNote }
         if (-not $Result.Count) { return }
         $script:StoreHead = New-Object Windows.Controls.TextBlock
         $script:StoreHead.Text = 'Microsoft Store'; $script:StoreHead.FontWeight = 'SemiBold'; $script:StoreHead.FontSize = 14; $script:StoreHead.Foreground = $Theme.Soft; $script:StoreHead.Margin = '4,14,0,8'
@@ -514,6 +568,10 @@ function Show-InstalledPage($Panel) {
 
 function Select-InstalledCards([string]$Query) {
     if ($script:StoreHead) { $script:StoreHead.Visibility = if ($Query) { 'Collapsed' } else { 'Visible' } }
+    # шукати треба серед усіх програм, тож решту карток додаємо зараз
+    if ($Query -and $script:InstalledView) { Add-InstalledCards }
+    # список ще читається: «Нічого не знайдено» було б неправдою
+    if (-not $Query -and $script:InstalledView -and -not $script:InstalledView.Listed) { return 1 }
     $shown = 0
     foreach ($c in $script:InstalledCards) {
         $ok = -not $Query -or $c.Tag.IndexOf($Query, [StringComparison]::CurrentCultureIgnoreCase) -ge 0

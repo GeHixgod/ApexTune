@@ -13,6 +13,7 @@ function Info([string]$m, [string]$c = 'Gray') {
 
 $cv = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction SilentlyContinue
 $script:WinBuild = [int]$cv.CurrentBuildNumber
+$script:WinPatch = [int]$cv.UBR
 $script:EditionId = [string]$cv.EditionID
 $script:WinLabel = "$($cv.DisplayVersion) (build $($cv.CurrentBuildNumber).$($cv.UBR))"
 
@@ -249,6 +250,42 @@ function Get-PowerPlans {
     return @{ Active = $active; Known = $guids.Count -gt 0; Target = (Find-PerformancePlan $guids $names) }
 }
 
+# --- таймери пробудження: дозвіл окремо для кожного плану, від мережі та від батареї ---
+# 0 заборонено, 1 дозволено, 2 лише важливі
+$WakeSub = '238c9fa8-0aad-41ed-83f4-97be242c8f20'; $WakeId = 'bd3b718a-0680-4d9d-8ab2-e1d2b4ac806d'
+$PlansKey = 'HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes'
+function Get-ActivePlan {
+    $id = [string](Get-RegValue $PlansKey 'ActivePowerScheme')
+    if (-not $id) { $id = [string](Get-PowerPlans).Active }
+    return $id.ToLowerInvariant()
+}
+function Get-PlanIds {
+    $key = Open-RegKey $PlansKey
+    if (-not $key) { return }
+    try { $key.GetSubKeyNames() | Where-Object { $_ -match '^[0-9a-fA-F-]{36}$' } | ForEach-Object { $_.ToLowerInvariant() } } finally { $key.Close() }
+}
+# «від мережі,від батареї», наприклад 1,2. '<gone>': такого плану вже немає, '<unknown>': Windows не відповіла
+function Get-WakeTimers([string]$Plan) {
+    if ($Plan -notin @(Get-PlanIds)) { return '<gone>' }
+    $ref = [guid].MakeByRefType(); $out = [uint32].MakeByRefType()
+    $api = New-NativeType 'Power' @(
+        @('powrprof.dll', 'PowerReadACValueIndex', [uint32], @([IntPtr], $ref, $ref, $ref, $out)),
+        @('powrprof.dll', 'PowerReadDCValueIndex', [uint32], @([IntPtr], $ref, $ref, $ref, $out))
+    )
+    $p = [guid]$Plan; $s = [guid]$WakeSub; $i = [guid]$WakeId; $ac = [uint32]0; $dc = [uint32]0
+    try { if ($api::PowerReadACValueIndex([IntPtr]::Zero, [ref]$p, [ref]$s, [ref]$i, [ref]$ac) -or $api::PowerReadDCValueIndex([IntPtr]::Zero, [ref]$p, [ref]$s, [ref]$i, [ref]$dc)) { return '<unknown>' } } catch { return '<unknown>' }
+    return "$ac,$dc"
+}
+function Set-WakeTimers([string]$Plan, [string]$Value) {
+    $ac, $dc = $Value -split ','
+    powercfg.exe /setacvalueindex $Plan $WakeSub $WakeId $ac
+    if ($LASTEXITCODE -ne 0) { throw "Windows не змінила таймери пробудження (powercfg, код $LASTEXITCODE)." }
+    powercfg.exe /setdcvalueindex $Plan $WakeSub $WakeId $dc
+    if ($LASTEXITCODE -ne 0) { throw "Windows не змінила таймери пробудження (powercfg, код $LASTEXITCODE)." }
+    # активний план Windows перечитує лише тоді, коли його вмикають знову
+    if ($Plan -eq (Get-ActivePlan)) { powercfg.exe /setactive $Plan }
+}
+
 # Те, на що Windows відповідає повільно. Під час запуску питаємо про це у фоні, щоб вікно не завмирало.
 # Працює в окремому середовищі. Чого не вдалося дізнатися, того в таблиці немає: тоді пункт перевіриться звичайним способом.
 $SlowCheck = {
@@ -269,6 +306,8 @@ $SlowCheck = {
         foreach ($p in '\Microsoft\Windows\Application Experience\', '\Microsoft\Windows\Customer Experience Improvement Program\') {
             foreach ($x in @(Get-ScheduledTask -TaskPath $p -ErrorAction Stop)) { $t["$p$($x.TaskName)"] = [string]$x.State }
         }
+        # завдання AMD лежить у корені; чого не знайдено, того в таблиці немає
+        foreach ($x in @(Get-ScheduledTask -TaskPath '\' -TaskName 'StartAUEP' -ErrorAction SilentlyContinue)) { $t["\$($x.TaskName)"] = [string]$x.State }
         if ($t.Count) { $r.Tasks = $t }
     } catch { }
     try {
@@ -292,13 +331,15 @@ $SlowCheck = {
     $r
 }
 # Пункти, які чекають на цю відповідь
-$SlowKeys = 'COREISO', 'PR_CEIP', 'POWERPLAN', 'PR_RECALL', 'HD_SMB1', 'ES_MEMCOMP', 'HD_FIREWALL', 'RSTORAGE'
+$SlowKeys = 'COREISO', 'PR_CEIP', 'POWERPLAN', 'PR_RECALL', 'HD_SMB1', 'ES_MEMCOMP', 'HD_FIREWALL', 'RSTORAGE', 'TM_AMD'
 
 # Клас із функціями Windows. Add-Type щоразу запускав би компілятор, а це найдовша частина запуску.
 # Methods: бібліотека, функція, що повертає, типи параметрів
 function New-NativeType([string]$Name, [object[]]$Methods) {
     if (-not $script:Native) { $script:Native = @{} }
-    if (-not $script:Native[$Name]) {
+    # ключ із назвами функцій: два набори з однаковою назвою не повинні підміняти один одного
+    $id = "$Name $(@($Methods | ForEach-Object { $_[1] }) -join ' ')"
+    if (-not $script:Native[$id]) {
         $box = [Reflection.Emit.AssemblyBuilder]::DefineDynamicAssembly((New-Object Reflection.AssemblyName "ApexTune.$Name"), [Reflection.Emit.AssemblyBuilderAccess]::Run)
         $class = $box.DefineDynamicModule($Name).DefineType("ApexTune.$Name", [Reflection.TypeAttributes]'Public, Class')
         foreach ($m in $Methods) {
@@ -306,9 +347,9 @@ function New-NativeType([string]$Name, [object[]]$Methods) {
                 $m[2], [type[]]$m[3], [Runtime.InteropServices.CallingConvention]::Winapi, [Runtime.InteropServices.CharSet]::Unicode)
             $f.SetImplementationFlags([Reflection.MethodImplAttributes]::PreserveSig)
         }
-        $script:Native[$Name] = $class.CreateType()
+        $script:Native[$id] = $class.CreateType()
     }
-    return $script:Native[$Name]
+    return $script:Native[$id]
 }
 
 # Кошик: розмір, очищення й переміщення до нього

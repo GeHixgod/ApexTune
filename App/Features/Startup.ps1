@@ -268,7 +268,7 @@ function Show-StartupPage($Window, $Panel) {
     $script:StartupView = @{ Window = $Window; Panel = $Panel; Rows = $rows; Tasks = $tasks; Ready = $false }
     $open = New-Object Windows.Controls.Button
     $open.Content = 'Відкрити в налаштуваннях Windows ↗'; $open.Background = 'Transparent'; $open.HorizontalAlignment = 'Left'; $open.Margin = '0,8,0,0'
-    $open.Add_Click({ Start-Process 'ms-settings:startupapps' })
+    $open.Add_Click({ $script:StartupAt = $null; Start-Process 'ms-settings:startupapps' })
     [void]$Panel.Children.Add($open)
     # відомості про файли та програми Store збираються довго, тому вікно на них не чекає
     Start-Background { Get-StartupEntries } @() {

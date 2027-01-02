@@ -128,6 +128,13 @@ $Blocks = @{
         Set-Reg 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\Maintenance' 'MaintenanceDisabled' 1
     }
 
+    # BITS не чіпаємо: ним завантажують файли й інші програми
+    'UPDATEOFF' = {
+        Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU' 'NoAutoUpdate' 1
+        Disable-Svc 'UsoSvc'
+        Disable-Svc 'wuauserv'
+    }
+
     'NOUPDATE' = {
         $wu = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate'
         Set-Reg $wu 'DeferFeatureUpdates' 1
@@ -259,6 +266,62 @@ $Blocks = @{
     'UI_FINISH'  = { Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\UserProfileEngagement' 'ScoobeSystemSettingEnabled' 0 }
     'AP_ARCHIVE' = { Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Appx' 'AllowAutomaticAppArchiving' 0 }
     'EX_GALLERY' = { Set-Reg 'HKCU:\Software\Classes\CLSID\{e88865ea-0e1c-4e20-9aa6-edcd0212c87c}' 'System.IsPinnedToNameSpaceTree' 0 }
+    'CB_HISTORY' = {
+        if ((Get-RegValue 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System' 'AllowClipboardHistory') -eq 0) { Set-NoUse 'Історію буфера обміну на цьому ПК заборонено правилом Windows або організації.'; return }
+        Set-Reg 'HKCU:\Software\Microsoft\Clipboard' 'EnableClipboardHistory' 1
+    }
+    'SND_BOOT'   = {
+        # перше значення читає екран запуску, друге записує галочка у вікні «Звук»
+        Set-Reg 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\LogonUI\BootAnimation' 'DisableStartupSound' 1
+        Set-Reg 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\EditionOverrides' 'UserSetting_DisableStartupSound' 1
+    }
+    # «Контроль сховища»: 01 увімкнено, 2048 як часто (днів), 04 тимчасові файли, 08 і 256 Кошик, 32 і 512 «Завантаження»
+    'CL_SENSE'   = {
+        if ((Get-RegValue 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\StorageSense' 'AllowStorageSenseGlobal') -eq 0) { Set-NoUse '«Контроль сховища» на цьому ПК вимкнено правилом Windows або організації.'; return }
+        $sense = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\StorageSense\Parameters\StoragePolicy'
+        foreach ($v in @('32', 0), @('512', 0), @('04', 1), @('08', 1), @('256', 30), @('2048', 30)) { Set-Reg $sense $v[0] $v[1] }
+        # хмарні файли: у кожного облікового запису свій розділ. Вимикаємо лише там, де очищення вже ввімкнено
+        foreach ($c in @(Get-ChildItem -LiteralPath $sense -ErrorAction SilentlyContinue | Where-Object { $_.PSChildName -like 'OneDrive!*' })) {
+            if ((Get-RegValue "$sense\$($c.PSChildName)" '02') -eq 1) { Set-Reg "$sense\$($c.PSChildName)" '02' 0 }
+        }
+        # останнім: доки решту не задано, очищення не починається
+        Set-Reg $sense '01' 1
+    }
+    'PW_WAKE'    = {
+        $active = Get-ActivePlan
+        $now = if ($active) { Get-WakeTimers $active } else { '<unknown>' }
+        if ($now -notmatch '^\d+,\d+$') { Set-Unsure 'Windows не повідомила, чи дозволено таймерам виводити ПК зі сну.'; return }
+        Act ($now -ne '0,0') {
+            # усі плани: інакше зі зміною плану живлення таймери запрацювали б знову
+            foreach ($plan in @($active) + @(Get-PlanIds | Where-Object { $_ -ne $active })) {
+                $was = Get-WakeTimers $plan
+                if ($was -notmatch '^\d+,\d+$' -or $was -eq '0,0') { continue }
+                if ($plan -eq $active) { Add-Undo 'action' 'waketimer' $plan '' $was '0,0'; Set-WakeTimers $plan '0,0'; continue }
+                # у реєстрі бувають плани, які Windows змінювати не дає. Важливий той, що діє: решту лише згадуємо в журналі
+                try { Set-WakeTimers $plan '0,0' } catch { Log "  План живлення «$(Get-PlanName $plan)» пропущено: Windows не дає його змінити." }
+                if ((Get-WakeTimers $plan) -ne $was) { Add-Undo 'action' 'waketimer' $plan '' $was '0,0' }
+            }
+        }
+    }
+    'TM_FIREFOX' = { Set-AppData 'TM_FIREFOX' }
+    'TM_BRAVE'   = { Set-AppData 'TM_BRAVE' }
+    'TM_VSCODE'  = { Set-AppData 'TM_VSCODE' }
+    'BR_CLEAN'   = {
+        if (-not (Test-TweakHere 'BR_CLEAN') -and -not $script:Tracing) { Set-NoUse 'Цієї програми на ПК немає: Brave.'; return }
+        $brave = 'HKLM:\SOFTWARE\Policies\BraveSoftware\Brave'
+        foreach ($n in 'BraveRewardsDisabled', 'BraveWalletDisabled', 'BraveVPNDisabled') { Set-Reg $brave $n 1 }
+        Set-Reg $brave 'BraveAIChatEnabled' 0
+    }
+    'TB_BATTERY' = {
+        if (-not (Test-TweakHere 'TB_BATTERY') -and -not $script:Tracing) { Set-NoUse 'У цього ПК немає батареї.'; return }
+        Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'IsBatteryPercentageEnabled' 1
+    }
+    'UI_LOCK'    = { Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Personalization' 'NoLockScreen' 1 }
+    'AP_PHOTO'   = { Set-PhotoViewer }
+    'DV_VENDOR'  = { Set-VendorBlock }
+    'TM_OFFICE'  = { Set-AppData 'TM_OFFICE' }
+    'TM_NVIDIA'  = { Set-AppData 'TM_NVIDIA' }
+    'TM_AMD'     = { Set-AppData 'TM_AMD' }
     'DV_BSOD'    = { Set-Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\CrashControl' 'DisplayParameters' 1 }
 
     'FASTBOOT' = {

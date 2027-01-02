@@ -56,11 +56,13 @@
                 'hibernate_on' { powercfg /hibernate on; Info (Tr 'uHib') }
                 'dynamictick'  { bcdedit /deletevalue disabledynamictick 2>$null | Out-Null; Info (Tr 'uTick') }
                 'powerplan'    { powercfg /setactive $r.Old; Info (Tr 'uPlan' $r.Old) }
+                'waketimer'    { if ((Get-WakeTimers $r.Name) -ne $r.Old) { Set-WakeTimers $r.Name $r.Old }; Info 'powercfg: RTCWAKE' }
                 'mmagent_on'   { Enable-MMAgent -MemoryCompression -ErrorAction Stop; Info (Tr 'uMM') }
                 'netpm'        { Enable-NetAdapterPowerManagement -Name $r.Name -NoRestart -ErrorAction Stop; Info (Tr 'uNet' $r.Name) }
                 'smb1srv_on'   { if (Ask-YN (Tr 'smbAsk')) { Set-SmbServerConfiguration -EnableSMB1Protocol $true -Force -ErrorAction Stop; Info (Tr 'smbOn') } else { $script:UndoKept = $true; Info (Tr 'smbKeep') } }
                 'firewall'     { $o = $r.Old -split ','; $null = Set-NetFirewallProfile -Name $r.Name -Enabled $o[0] -DefaultInboundAction $o[1] -ErrorAction Stop }
                 'bcdtimer'     { bcdedit /set '{current}' $r.Name $r.Old | Out-Null }
+                'applock'      { Unlock-Folder $r.Name; Info "icacls: $($r.Name)" }
                 'storesearch'  { icacls.exe $r.Name /remove:d '*S-1-1-0' | Out-Null }
                 'rstorage_on'  { Set-WindowsReservedStorageState -State Enabled -ErrorAction Stop | Out-Null }
                 { $_ -in 'mp_samples', 'mp_cloud' } { Set-DefenderValue $r.Target ([int]$r.Old); Info "Defender: $(Get-UndoLabel $r)" }
@@ -100,12 +102,15 @@ $OneWayItems = [ordered]@{
     CLEANPLUS = 'Видалений кеш не повернути. Windows та ігри створять його знову.'
 }
 # Повертається налаштування, але не дані
-$PartWayItems = @{ PR_INK = 'Збір знову ввімкнеться, але слова з особистого словника не повернуться.' }
+$PartWayItems = @{
+    PR_INK   = 'Збір знову ввімкнеться, але слова з особистого словника не повернуться.'
+    CL_SENSE = 'Повернуться попередні налаштування, але вже прибрані файли не повернуться.'
+}
 # Діє лише після перезавантаження, навіть коли значення вже записано
-$RebootItems = 'COREISO', 'GM_HAGS', 'DV_WPBT', 'HD_SMB1', 'PR_RECALL', 'ES_MPO', 'ES_RESP', 'QL_NUMLOCK', 'FS', 'DV_LONGPATH', 'DV_BSOD'
+$RebootItems = 'COREISO', 'GM_HAGS', 'DV_WPBT', 'HD_SMB1', 'PR_RECALL', 'ES_MPO', 'ES_RESP', 'QL_NUMLOCK', 'FS', 'DV_LONGPATH', 'DV_BSOD', 'TM_NVIDIA'
 
 # Провідник читає ці налаштування лише під час свого запуску
-$ExplorerItems = 'CTX', 'EX_HIDDEN', 'EX_EXT', 'EX_GALLERY', 'FOLDERS', 'RECENT'
+$ExplorerItems = 'CTX', 'EX_HIDDEN', 'EX_EXT', 'EX_GALLERY', 'FOLDERS', 'RECENT', 'TB_BATTERY', 'AP_PHOTO'
 
 # Разові дії: змінювати у Windows їм нічого, тож і стану «застосовано» в них немає
 $OneShot = 'DNSFLUSH', 'NETTEST', 'TRIM', 'SYSREPAIR', 'PCREPORT'
@@ -246,6 +251,8 @@ function Get-UndoNow($Data) {
                 switch ($Data.Target) {
                     'hibernate_on' { return [string][int](Get-RegValue 'HKLM:\SYSTEM\CurrentControlSet\Control\Power' 'HibernateEnabled') }
                     'powerplan'    { if ((powercfg.exe /getactivescheme 2>$null | Out-String) -match '([0-9a-fA-F-]{36})') { return $Matches[1] } }
+                    'waketimer'    { return (Get-WakeTimers $Data.Name) }
+                    'applock'      { return $(if (Test-FolderLocked $Data.Name) { 'locked' } else { 'open' }) }
                     'mmagent_on'   { return [string][bool](Get-MMAgent -ErrorAction Stop).MemoryCompression }
                     'smb1srv_on'   { return [string][bool](Get-SmbServerConfiguration -ErrorAction Stop).EnableSMB1Protocol }
                     'smb1_on'      { if ($script:FeatureStateCache) { $script:FeatureStateCache.Remove('SMB1Protocol') }; return (Get-FeatureState 'SMB1Protocol') }
@@ -404,6 +411,8 @@ function Get-UndoLabel($Data) {
     switch ($Data.Target) {
         'hibernate_on' { return 'Гібернація' }
         'powerplan'    { return 'План живлення' }
+        'waketimer'    { return "Таймери пробудження ($(Get-PlanName $Data.Name))" }
+        'applock'      { return "Папка $($Data.Name)" }
         'mmagent_on'   { return 'Стиснення пам''яті' }
         'smb1_on'      { return 'Компонент SMBv1' }
         'smb1srv_on'   { return 'Сервер SMBv1' }
@@ -416,6 +425,13 @@ function Get-UndoLabel($Data) {
     return $Data.Target
 }
 
+# назва плану живлення, а без неї початок його номера
+function Get-PlanName([string]$Id) {
+    $name = [string](Get-RegValue "$PlansKey\$Id" 'FriendlyName')
+    if ($name) { return ($name -split ',')[-1].Trim() }
+    return $Id.Substring(0, [Math]::Min(8, $Id.Length))
+}
+
 function Format-UndoValue($Data, [string]$Value) {
     switch ($Value) {
         '<absent>'         { return $(if ($Data.Type -in 'reg', 'fileval') { 'не задано' } else { 'немає' }) }
@@ -425,9 +441,12 @@ function Format-UndoValue($Data, [string]$Value) {
     }
     if ($Data.Type -eq 'reg') { return Format-RegValue $Value }
     if ($Data.Type -eq 'fileval') { $text = $Value -replace '^\w+\|', '' -replace "`n", ','; return $(if ($text) { Format-RegValue $text } else { 'порожньо' }) }
+    if ($Data.Target -eq 'waketimer') {
+        $names = @{ '0' = 'заборонено'; '1' = 'дозволено'; '2' = 'лише важливі' }; $ac, $dc = $Value -split ','
+        return $(if ($ac -eq $dc) { [string]$names[$ac] } else { "від мережі $($names[$ac]), від батареї $($names[$dc])" })
+    }
     if ($Data.Target -eq 'powerplan') {
-        $name = [string](Get-RegValue "HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes\$Value" 'FriendlyName')
-        return $(if ($name) { ($name -split ',')[-1].Trim() } else { $Value.Substring(0, [Math]::Min(8, $Value.Length)) })
+        return (Get-PlanName $Value)
     }
     if ($Data.Target -eq 'mp_samples') { return $(switch ($Value) { '0' { 'щоразу питати' } '1' { 'лише безпечні зразки' } '2' { 'не надсилати' } '3' { 'усі зразки' } default { $Value } }) }
     if ($Data.Target -eq 'mp_cloud') { return $(switch ($Value) { '0' { 'вимкнено' } '1' { 'базовий' } '2' { 'увімкнено' } default { $Value } }) }
@@ -441,6 +460,8 @@ function Format-UndoValue($Data, [string]$Value) {
         'Automatic'        { return 'автоматично' }
         'AutomaticDelayed' { return 'автоматично, із затримкою' }
         'Manual'           { return 'вручну' }
+        'locked'           { return 'заблоковано' }
+        'open'             { return 'не заблоковано' }
         'NotPresent'       { return 'немає у Windows' }
     }
     return $Value

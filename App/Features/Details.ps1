@@ -14,6 +14,7 @@ $TraceSpecial = @{
     ES_MEMCOMP = { Add-Trace 'action' 'mmagent_on' '' '' 'False' }
     HIBER      = { Add-Trace 'action' 'hibernate_on' '' '' '0' }
     POWERPLAN  = { $plan = Get-PowerPlans; Add-Trace 'action' 'powerplan' '' '' $(if ($plan.Target) { $plan.Target } else { '<unknown>' }) }
+    PW_WAKE    = { foreach ($p in @(Get-PlanIds)) { Add-Trace 'action' 'waketimer' $p '' '0,0' } }
     RSTORAGE   = { Add-Trace 'action' 'rstorage_on' '' '' 'Disabled' }
     HD_SMB1    = { Add-Trace 'action' 'smb1_on' '' '' 'Disabled'; Add-Trace 'action' 'smb1srv_on' '' '' 'False' }
     HD_FIREWALL = { foreach ($p in 'Domain', 'Private', 'Public') { Add-Trace 'action' 'firewall' $p '' 'True,Block' } }

@@ -10,6 +10,7 @@ function Get-UselessTweaks {
     if ($script:WinBuild -and $script:WinBuild -lt 22621) { $list.QL_ENDTASK = 'Ця функція з''явилася у Windows 11 22H2.' }
     if ($script:WinBuild -and $script:WinBuild -lt 26100) { $list.AI_PAGE = 'Ця сторінка з''явилася у Windows 11 24H2.' }
     if ($script:WinBuild -and $script:WinBuild -lt 22631) { $list.EX_GALLERY = '«Галерея» з''явилася у Windows 11 23H2.' }
+    if ($script:WinBuild -and ($script:WinBuild -lt 26100 -or ($script:WinBuild -le 26200 -and $script:WinPatch -lt 7019))) { $list.TB_BATTERY = 'Відсоток заряду з''явився в оновленнях Windows 11 24H2 і 25H2 за осінь 2025 року. Спершу оновіть Windows.' }
     if (-not (Test-DefenderRuns)) { $list.DF_SAMPLES = $list.DF_CLOUD = 'Microsoft Defender зараз не працює: його замінює інший антивірус або його вимкнено.' }
     return $list
 }

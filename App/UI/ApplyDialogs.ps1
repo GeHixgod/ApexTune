@@ -185,7 +185,7 @@ function Show-RestoreQuestion {
     return [string]$w.Tag
 }
 
-# Підсумок завдання. Повертає 'retry' (повторити невдалі), 'undo' (відкотити щойно зроблене) або порожній рядок
+# Підсумок завдання. Повертає 'retry' (повторити невдалі), 'undo' (відкотити щойно зроблене), 'restart' або порожній рядок
 function Show-Summary($Results, [int]$RetryCount, [bool]$Cancelled, [int]$UndoCount, [string]$Extra = '', [switch]$NoBoot) {
     $groups = @(
         @{ S = 'backfail'; T = 'Не повернуто';           C = $Theme.Bad },
@@ -198,10 +198,11 @@ function Show-Summary($Results, [int]$RetryCount, [bool]$Cancelled, [int]$UndoCo
         @{ S = 'back';   T = 'Повернено й перевірено';   C = $Theme.AccentText },
         @{ S = 'boot';   T = 'Змінено, запрацює після перезавантаження'; C = $Theme.Warn },
         @{ S = 'ok';     T = 'Виконано';                 C = $Theme.AccentText },
-        @{ S = 'skip';   T = 'Пропущено: уже застосовано'; C = $Theme.Muted }
+        @{ S = 'skip';   T = 'Уже діє, змінювати не треба'; C = $Theme.Muted }
     )
     $counts = foreach ($g in $groups) { $n = @($Results | Where-Object { $_.State -eq $g.S }).Count; if ($n) { "$($g.T): $n" } }
-    $w = New-AppDialog $(if ($Cancelled) { 'Роботу скасовано' } else { 'Підсумок' }) (($counts -join '  ·  ') + $(if ($NoBoot -or @($Results | Where-Object { $_.State -in 'boot', 'backboot' }).Count) { '.' } else { '. Деякі зміни діють лише після перезавантаження.' }))
+    $boot = [bool]@($Results | Where-Object { $_.State -in 'boot', 'backboot' }).Count
+    $w = New-AppDialog $(if ($Cancelled) { 'Роботу скасовано' } else { 'Підсумок' }) (($counts -join '  ·  ') + $(if ($NoBoot -or $boot) { '.' } else { '. Деякі зміни діють лише після перезавантаження.' }))
     foreach ($g in $groups) {
         $rows = @($Results | Where-Object { $_.State -eq $g.S })
         if (-not $rows.Count) { continue }
@@ -213,8 +214,11 @@ function Show-Summary($Results, [int]$RetryCount, [bool]$Cancelled, [int]$UndoCo
     }
     if ($UndoCount) { Add-DialogButton $w "Відкотити ці зміни ($UndoCount)" 'undo' }
     if ($Extra) { Add-DialogButton $w $Extra 'extra' }
+    if ($boot) { Add-DialogButton $w 'Перезавантажити зараз' 'restart' }
     Add-DialogButton $w 'Закрити' '' -Cancel
     if ($RetryCount) { Add-DialogButton $w "Повторити невдалі ($RetryCount)" 'retry' -Primary }
+    # усі чотири кнопки у звичайну ширину не вміщаються
+    if ($boot -and $RetryCount) { $w.Width = 840 }
     [void]$w.ShowDialog()
     return [string]$w.Tag
 }

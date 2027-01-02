@@ -21,12 +21,12 @@ $ThemeStyles = @'
       <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
       <Setter Property="Padding" Value="14,8"/><Setter Property="Background" Value="%Raised%"/>
       <Setter Property="Foreground" Value="%Text%"/><Setter Property="FontSize" Value="13"/>
-      <Setter Property="Cursor" Value="Hand"/><Setter Property="Margin" Value="0,0,8,8"/>
+      <Setter Property="Cursor" Value="Hand"/><Setter Property="Margin" Value="0,0,8,8"/><Setter Property="HorizontalContentAlignment" Value="Center"/>
       <Setter Property="Template"><Setter.Value>
         <ControlTemplate TargetType="Button">
           <Grid x:Name="root">
             <Border Background="{TemplateBinding Background}" CornerRadius="8" Padding="{TemplateBinding Padding}">
-              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+              <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
             </Border>
             <Border x:Name="light" Background="%White%" Opacity="0" CornerRadius="8" IsHitTestVisible="False"/>
           </Grid>
