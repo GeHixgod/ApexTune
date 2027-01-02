@@ -221,6 +221,8 @@ if ($SelfTest) {
     # усі значення реєстру, яких торкаються безпечні твіки, такими, як вони є зараз
     $touches = @{}
     $safe = @(foreach ($k in $Items.K) {
+        # no such app on this computer / такої програми на цьому комп'ютері немає
+        if ($k -in $HereOnly -or $k -eq 'AP_PHOTO') { continue }
         if ($k -in $TraceNone -or $k -in 'HD_RDP', 'HD_ASSIST', 'NOUPDATE' -or -not $Blocks.Contains($k)) { continue }
         $rows = @(Get-TweakDetails $k @())
         if ($rows.Count -and -not @($rows | Where-Object { $_.Data.Type -notin 'reg', 'regkey' }).Count) { $touches[$k] = @($rows | ForEach-Object { $_.Data }); $k }
@@ -452,11 +454,15 @@ if ($SelfTest) {
                 Show-TweakDetails @{ Title = 'Details'; About = 'x'; Applied = $false; Boot = $true; Undo = 'x'; Risks = @('x') } @(Get-TweakDetails 'VISUAL' @())
                 $reply = Show-RegPreview @($file); $point = Show-RestoreQuestion; $repair = Show-UpdateRepair (Get-UpdateHealth); $edge = Show-EdgeDialog
                 $again = Show-Comparison @{ Base = @{ Time = (Get-Date).AddHours(-2); Ram = [long]6442450944; Procs = 231; Up = 600 }; Now = @{ Ram = [long]3221225472; Procs = 180; Up = 700 }; Changed = Get-Date; Logged = $true; BootWas = 39000.0; BootWasN = 3; BootNow = 29000.0; BootNowN = 2 } $false
+                $set = Show-SetPicker @(@{ Id = 'x'; T = 'Set'; I = 0xE7FC; For = 'x'; All = 3; On = 1; New = 1; Add = 1; Left = 1 })
+                $one = [pscustomobject]@{ Key = 'x'; Title = 'x'; Text = 'x'; Place = 'x'; Own = 'x'; Risks = @('x'); Final = 'x'; Boot = $true; Undo = $false }
+                $look = Show-TweakView 'View' 'x' @(foreach ($kind in $ViewKinds.Keys) { [pscustomobject]@{ Item = $one; Kind = $kind; Tab = 'A'; Section = 'B'; Lock = $false; On = $true; Care = $true; Why = 'x' } }) @('A', 'C') 'x'
+                $ask = Show-QuickAsk 'Ask' 'x' @('x', @{ T = 'x'; C = $Theme.Warn }) @(@{ T = 'No' }, @{ T = 'Yes'; V = 'go'; Main = $true })
                 $null = New-SpaceRow 'x' '' 3221225472 6442450944 $null 'C:\x'
             } finally { $timer.Stop() }
-            Assert ($global:LabTitles.Count -eq 6) "Windows opened / Відкрито вікон: $($global:LabTitles.Count)"
-            Assert ($reply -eq 'No' -and -not $point -and -not $repair -and $null -eq $edge -and -not $again) 'A closed window counts as consent. / Закрите вікно вважається згодою.'
-            'windows / вікон: 6'
+            Assert ($global:LabTitles.Count -eq 9) "Windows opened / Відкрито вікон: $($global:LabTitles.Count)"
+            Assert ($reply -eq 'No' -and -not $point -and -not $repair -and $null -eq $edge -and -not $again -and -not $set -and -not $look -and -not $ask) 'A closed window counts as consent. / Закрите вікно вважається згодою.'
+            'windows / вікон: 9'
         }
         'Quiet Visual C++ install / Тихе встановлення Visual C++' = {
             # nothing is downloaded or started / нічого не завантажується й не запускається
@@ -561,6 +567,16 @@ if ($SelfTest) {
                 $null = Invoke-TestJob @{ Action = 'revert'; Revert = @('SERV') }
                 Assert ((& $look) -eq $before) "Services differ / Служби відрізняються: $before → $(& $look)"
             }
+            # Windows Update off and back / вимкнути оновлення Windows і повернути
+            $names = 'wuauserv', 'UsoSvc'; $rule = { (Read-RegText 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU' 'NoAutoUpdate').Text }
+            if (-not (Test-Applied 'UPDATEOFF')) {
+                $before = "$(& $look); $(& $rule)"
+                Start-Sleep -Seconds 1
+                $null = Invoke-TestJob @{ Action = 'apply'; Sel = @('UPDATEOFF'); Revert = @(); Apps = @(); Retry = $true }
+                Assert (Test-Applied 'UPDATEOFF') "Updates were not turned off / Оновлення не вимкнено: $(& $look); $(& $rule)"
+                $null = Invoke-TestJob @{ Action = 'revert'; Revert = @('UPDATEOFF') }
+                Assert ("$(& $look); $(& $rule)" -eq $before) "Updates differ / Оновлення відрізняються: $before → $(& $look); $(& $rule)"
+            }
             $task = 'ApexTune Lab'
             $null = Register-ScheduledTask -TaskName $task -TaskPath '\' -Action (New-ScheduledTaskAction -Execute 'cmd.exe' -Argument '/c exit') -Force
             try {
@@ -588,6 +604,20 @@ if ($SelfTest) {
             $found = @($result.Items | ForEach-Object { $_.Path }); Assert ($dir -in $found -and $config -in $found) "Not all leftovers were found / Знайдено не всі залишки: $($found -join '; ')"
             $null = Invoke-TestJob @{ Action = 'cleanup'; Batch = @(@{ App = $result.App; Items = @($result.Items) }) }
             Assert (-not (Test-Path -LiteralPath $dir) -and -not (Test-Path -LiteralPath $config)) 'The leftovers were not removed. / Залишки не прибрано.'
+            # a game of Steam and the like: the command only opens the launcher, the entry goes away later
+            # гра зі Steam чи подібного лаунчера: команда лише відкриває лаунчер, а запис зникає пізніше
+            $name = 'ApexTune Probe Game'; $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$name"
+            $dir = Join-Path $env:ProgramFiles $name; $launcher = Join-Path $env:ProgramFiles 'Apex Probe Launcher\games'
+            foreach ($d in $dir, $launcher) { $null = New-Item -ItemType Directory -Path $d -Force; [IO.File]::WriteAllText((Join-Path $d 'a.ico'), 'x') }
+            $null = New-Item -Path $key -Force
+            foreach ($v in @{ DisplayName = $name; InstallLocation = $dir; DisplayIcon = "$launcher\a.ico"; UninstallString = "powershell.exe -NoProfile -Command `"Start-Sleep 4; Remove-Item -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$name'; ' steam://uninstall/1'`"" }.GetEnumerator()) { $null = New-ItemProperty -Path $key -Name $v.Key -Value $v.Value -Force }
+            $app = Get-InstalledApps | Where-Object { $_.DisplayName -eq $name } | Select-Object -First 1
+            $text = Invoke-TestJob @{ Action = 'uninstall'; Uninstall = @(ConvertTo-UninstallJob $app) }
+            Assert ($text -match '##U\|([A-Za-z0-9+/=]+)') 'No result for the game. / Немає результату для гри.'
+            $result = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Matches[1])) | ConvertFrom-Json; $paths = @($result.Items | ForEach-Object { $_.Path })
+            Remove-Item -LiteralPath $dir, (Split-Path $launcher) -Recurse -Force -ErrorAction SilentlyContinue
+            Assert ([bool]$result.Removed) "The game was removed, but this was not noticed / Гру видалено, але цього не помічено: $($result.Note)"
+            Assert ($dir -in $paths -and -not @($paths | Where-Object { $_ -like '*Probe Launcher*' }).Count) "Wrong leftovers of the game / Неправильні залишки гри: $($paths -join '; ')"
             "leftovers removed / залишків прибрано: $($found.Count)"
         }
         'Dead startup entry / Мертвий запис автозавантаження' = {
@@ -743,7 +773,7 @@ if ($SelfTest) {
             $null = $p.Handle; Assert ($p.WaitForExit(120000)) 'Replacing the files hung. / Заміна файлів зависла.'
             $note = Join-Path $old 'Data\update.txt'; $why = if (Test-Path -LiteralPath $note) { (Get-Content -LiteralPath $note -Raw).Trim() } else { 'ok' }
             $window = $null; $end = (Get-Date).AddSeconds(90)
-            while (-not $window -and (Get-Date) -lt $end) { Start-Sleep -Seconds 1; $window = Get-Process powershell -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -eq "ApexTune $AppVersion" } | Select-Object -First 1 }
+            while (-not $window -and (Get-Date) -lt $end) { Start-Sleep -Seconds 1; $window = Get-Process powershell -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -eq "ApexTune $(Get-ShownVersion $AppVersion)" } | Select-Object -First 1 }
             foreach ($q in @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like "*$old*" })) { Stop-Process -Id $q.ProcessId -Force -ErrorAction SilentlyContinue }
             Assert ($why -eq 'ok') "Replacing files / Заміна файлів: $why"
             Assert ((Get-Tag $old) -eq "v$AppVersion" -and -not (Test-Path -LiteralPath (Join-Path $old 'App\stale.txt'))) 'The files were not replaced. / Файли не замінено.'
@@ -787,6 +817,81 @@ if ($SelfTest) {
             [IO.File]::WriteAllText($SeenFile, '{bro')
             Assert ($null -eq (Read-LastState @($key))) 'A damaged file was accepted. / Пошкоджений файл прийнято.'
             Format-TimeLeft $left
+        }
+        'Ready-made sets, wake timers / Готові набори, таймери пробудження' = {
+            $sets = @(Get-TweakSets); Assert ($sets.Count -ge 4) 'Too few sets / Замало наборів.'
+            foreach ($s in $sets) {
+                $bad = @($s.K | Where-Object { $_ -notin $Items.K }); Assert (-not $bad.Count) "Set $($s.T): unknown items / невідомі пункти: $($bad -join ', ')"
+                Assert (@($s.K | Select-Object -Unique).Count -eq @($s.K).Count) "Set $($s.T): repeated items / повтори."
+                # the author's own set may hold anything: the window leaves the risky items unticked / у власному наборі автора може бути будь-що: ризиковане вікно не позначає
+                if ($s.Id -eq 'gehi') { continue }
+                $bad = @($Items | Where-Object { $_.K -in $s.K -and ($_.RecType -eq 'no' -or $OneWayItems[$_.K]) } | ForEach-Object { $_.K })
+                Assert (-not $bad.Count) "Set $($s.T): risky items / ризиковані пункти: $($bad -join ', ')"
+            }
+            # two groups of Windows functions under one name must not replace each other / дві групи функцій з однією назвою не підміняють одна одну
+            $null = New-NativeType 'Lab' @(, @('kernel32.dll', 'GetTickCount', [int], @())); $type = New-NativeType 'Lab' @(, @('kernel32.dll', 'GetCurrentProcessId', [int], @()))
+            Assert ([bool]$type.GetMethod('GetCurrentProcessId')) 'Windows functions were mixed up. / Функції Windows переплуталися.'
+            $plans = @(Get-PlanIds); $look = { @($plans | ForEach-Object { "$_=$(Get-WakeTimers $_)" }) -join '; ' }
+            $before = & $look
+            if ((Get-WakeTimers (Get-ActivePlan)) -notmatch '^[12],|,[12]$') { return "sets / наборів: $($sets.Count); wake timers / таймери: $before" }
+            $null = Invoke-TestJob @{ Action = 'apply'; Sel = @('PW_WAKE'); Revert = @(); Apps = @(); Retry = $true }
+            # Windows may refuse to change a plan that is not in use / план, який не діє, Windows може й не дати змінити
+            Assert ((Get-WakeTimers (Get-ActivePlan)) -eq '0,0') "Timers still allowed / Таймери досі дозволено: $(& $look)"
+            $null = Invoke-TestJob @{ Action = 'revert'; Revert = @('PW_WAKE') }
+            Assert ((& $look) -eq $before) "Undo: was / було $before, now / стало $(& $look)"
+            "sets / наборів: $($sets.Count); plans / планів: $($plans.Count)"
+        }
+        'App telemetry and blue screen / Телеметрія програм і синій екран' = {
+            $key = 'TM_VSCODE'; $exe = Join-Path $lab 'Code.exe'; $class = 'HKCU:\SOFTWARE\Classes\Applications\Code.exe'; $open = "$class\shell\open\command"
+            $rule = $AppDataList[$key].Reg[0]; $read = { (Read-RegText $rule[0] $rule[1]).Text }; $was = & $read; $had = Test-Path -LiteralPath $class
+            if (-not $had -and -not (Test-AppHere $key)) { Assert ((Read-Tweak $key).State -eq 'none') 'An absent app is offered. / Пропонується програма, якої немає.' }
+            try {
+                if (-not $had) { [IO.File]::WriteAllText($exe, 'x'); $null = New-Item -Path $open -Force; Set-Item -LiteralPath $open -Value "`"$exe`" `"%1`"" }
+                Assert (Test-AppHere $key) 'The app was not found. / Програму не знайдено.'
+                if ($was -ne $rule[2]) {
+                    Start-Sleep -Seconds 1
+                    $null = Invoke-TestJob @{ Action = 'apply'; Sel = @($key); Revert = @(); Apps = @(); Retry = $true }
+                    Assert ((& $read) -eq $rule[2]) "Telemetry / Телеметрія: $(& $read)"
+                    Undo-LastRun; Assert ((& $read) -eq $was) "Undo / Відкат: $(& $read)"
+                }
+            } finally { if (-not $had) { Remove-Item -LiteralPath $class -Recurse -Force } }
+            # the real log must be readable, its contents do not matter / справжній журнал має читатися, а що в ньому, не важливо
+            $real = @(& $CrashCheck (Get-Date).AddDays(-30)); $bad = @($real | Where-Object { $_.Time -isnot [datetime] -or $_.Code -le 0 }); Assert (-not $bad.Count) 'Wrong log entries. / Неправильні записи журналу.'
+            $at = (Get-Date).AddDays(-1); $run = [pscustomobject]@{ Folder = 'x'; Time = $at; Left = 1; Foreign = $false; Rows = @(@{ Key = 'GM_HAGS'; Data = @{ Undone = '' } }, @{ Key = 'EX_EXT'; Data = @{ Undone = '' } }) }
+            $crash = { param([double]$Hours, [long]$Code) [pscustomobject]@{ Time = $at.AddHours($Hours); Code = $Code } }
+            $file = $CrashFile; $CrashFile = Join-Path $lab 'crash.json'
+            try {
+                $hit = Find-TweakCrash @((& $crash 2 159), (& $crash 2.02 159), (& $crash -50 292)) @($run)
+                Assert ($hit -and $hit.Before -eq 1 -and ($hit.Likely -join ',') -eq 'GM_HAGS' -and (Get-CrashText $hit @{ GM_HAGS = 'HAGS' }) -match '0x9F') 'The crash was not linked to the changes. / Збій не пов''язано зі змінами.'
+                Assert (-not (Find-TweakCrash @((& $crash -2 159)) @($run)) -and -not (Find-TweakCrash @((& $crash 2 0x1C8)) @($run))) 'A false alarm. / Хибна тривога.'
+                Save-CrashSeen $hit; Assert (-not (Find-TweakCrash @((& $crash 2 159)) @($run))) 'The reminder came back. / Нагадування повернулося.'
+            } finally { $CrashFile = $file }
+            "apps here / програм є: $($HereOnly.Count - @(Get-AbsentApps).Count); blue screens / синіх екранів: $($real.Count)"
+        }
+        'Mouse software and photo viewer / Програми для мишок і старий переглядач фото' = {
+            $keys = @('DV_VENDOR', 'AP_PHOTO', 'UI_LOCK' | Where-Object { (Read-Tweak $_).State -eq 'off' }); Assert ('DV_VENDOR' -in $keys) "DV_VENDOR: $((Read-Tweak 'DV_VENDOR').State)"
+            $folders = @(Get-VendorFolders | Where-Object { -not $_.Used } | ForEach-Object { $_.Path }); $had = @($folders | Where-Object { [IO.Directory]::Exists($_) })
+            # what was there must survive both apply and undo / те, що там було, має пережити і застосування, і відкат
+            $own = $folders[-1]; $null = [IO.Directory]::CreateDirectory($own); $file = Join-Path $own 'apextune-test.txt'; [IO.File]::WriteAllText($file, 'x')
+            try {
+                $null = Invoke-TestJob @{ Action = 'apply'; Sel = $keys; Revert = @(); Apps = @(); Retry = $true }
+                $bad = @($keys | Where-Object { -not (Test-Applied $_) }); Assert (-not $bad.Count) "Not applied / Не застосувалося: $($bad -join ', ')"
+                foreach ($f in $folders) {
+                    $wrote = try { [IO.File]::WriteAllText((Join-Path $f 'setup.exe'), 'x'); $true } catch { $false }
+                    Assert (-not $wrote) "The folder is still open / Папка досі відкрита: $f"
+                }
+                Assert ([IO.File]::ReadAllText($file) -eq 'x') 'The file was lost. / Файл зник.'
+                $null = Invoke-TestJob @{ Action = 'revert'; Revert = $keys }
+                $bad = @($keys | Where-Object { Test-Applied $_ }); Assert (-not $bad.Count) "Not undone / Не відкотилося: $($bad -join ', ')"
+                Assert ([IO.File]::ReadAllText($file) -eq 'x') 'Undo removed a file. / Відкат видалив файл.'
+                [IO.File]::WriteAllText($file, 'y')
+                $left = @($folders | Where-Object { $_ -ne $own -and $_ -notin $had -and [IO.Directory]::Exists($_) }); Assert (-not $left.Count) "Empty folders left / Лишилися порожні папки: $($left -join ', ')"
+            } finally {
+                foreach ($f in $folders) { if (Test-FolderLocked $f) { Unlock-Folder $f } }
+                Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue
+                if ($own -notin $had -and [IO.Directory]::Exists($own) -and -not [IO.Directory]::GetFileSystemEntries($own).Count) { [IO.Directory]::Delete($own) }
+            }
+            "tweaks / твіків: $($keys -join ', ')"
         }
         'Recycle Bin, square brackets, quick start / Кошик, квадратні дужки, швидкий запуск' = {
             # sizes and removal work in one process, in any order / розмір і видалення працюють в одному процесі, у будь-якому порядку
@@ -958,10 +1063,13 @@ if ($uploaded) { Save-Main $changedParts "ApexTune $tag" }
 if ($exists) { Invoke-Tool gh @('release', 'upload', $tag, $zip, '--clobber') }
 else {
     $about = Join-Path $repo 'RELEASE.md'
-    $release = @('release', 'create', $tag, $zip, '--title', "ApexTune $($tag.TrimStart('v'))")
+    # a fourth number is a fix of the same version: v2027.1.1.1 is titled 2027.1.1 (fix)
+    # четверте число означає виправлення тієї самої версії: v2027.1.1.1 має назву 2027.1.1 (fix)
+    $named = $tag.TrimStart('v') -replace '^(\d+\.\d+\.\d+)\.1$', '$1 (fix)' -replace '^(\d+\.\d+\.\d+)\.(\d+)$', '$1 (fix $2)'
+    $release = @('release', 'create', $tag, $zip, '--title', "ApexTune $named")
     # the description comes from RELEASE.md if it is about this very version
     # опис беремо з RELEASE.md, якщо він саме про цю версію
-    if ((Test-Path -LiteralPath $about) -and [IO.File]::ReadAllText($about).Contains($tag.TrimStart('v'))) { $release += '--notes-file', $about } else { $release += '--generate-notes' }
+    if ((Test-Path -LiteralPath $about) -and [IO.File]::ReadAllText($about).Contains($named)) { $release += '--notes-file', $about } else { $release += '--generate-notes' }
     Invoke-Tool gh $release
 }
 

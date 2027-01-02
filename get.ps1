@@ -7,10 +7,10 @@ $ErrorActionPreference = 'Stop'
 # Pinned to a release instead of the moving main branch. Change it to your own tag.
 # Закріплено на реліз замість рухомої main. Змініть на свій тег.
 $Repo = 'GeHixgod/ApexTune'
-$Tag  = 'v2027.1.1'
+$Tag  = 'v2027.1.2'
 # SHA-256 of ApexTune.zip from this release. Release.ps1 writes the tag and the hash.
 # SHA-256 файлу ApexTune.zip з цього релізу. Тег і суму записує Release.ps1.
-$ExpectedSha256 = '1DF2FBE40F8E0D63FA8D9540EEC821614F21D8BAE048FC28F3FEDD7D8DB77774'
+$ExpectedSha256 = '84170073680149D7C66E442CEAEFDE8899E6932B2AAE5E4150FC10EFA92E0288'
 
 # Messages: Ukrainian on Ukrainian Windows, otherwise English / Повідомлення: українською в українській Windows, інакше англійською
 $ua = (Get-UICulture).TwoLetterISOLanguageName -eq 'uk'

@@ -26,12 +26,13 @@ Or download `ApexTune.zip` from the [releases page](https://github.com/GeHixgod/
 
 ## What it can do
 
-- **Tweaks.** More than 70 for games, speed, the interface and privacy. Each one says what it does, who needs it and what may stop working.
+- **Tweaks.** More than 70 for games, speed, the interface and privacy. Each one says what it does, who needs it and what may stop working. Telemetry of Firefox, Brave, VS Code, Office, NVIDIA and AMD can be turned off if they are on your PC.
+- **Ready-made sets.** Gaming PC, laptop, slow PC, privacy or GeHi, the author's own setup. You see only what will change on your PC and decide what to apply.
 - **Undo.** Bring back one item, one run, or everything up to a chosen date.
 - **Programs.** Install from a catalog of about 50, update them, uninstall programs and look for leftovers, choose what starts with Windows.
 - **Cleanup and drives.** See how much each category takes and delete only what you tick. Check drive health.
 - **A fresh Windows.** Drivers, DirectX and Visual C++, with a driver backup before you reinstall.
-- **Repair.** Pick what stopped working and see which tweak may be the cause. Repair Windows Update.
+- **Repair.** Pick what stopped working and see which tweak may be the cause. Repair Windows Update. If there was a blue screen after your changes, ApexTune tells you at start and offers undo.
 
 ## Is it safe?
 
@@ -95,6 +96,7 @@ Mouse buttons 4 and 5, or Alt+← and Alt+→, move back and forward between sec
 - Search (Ctrl+F) looks through the whole program: tweaks, pages, tools, problems, settings and the program catalog. Press a result to open it.
 - In long sections a row of buttons under the title jumps to a group, for example “UAC” in “System”.
 - Point at a tweak or click it: the panel on the right says what it does, who needs it, what will stop working and whether it can be undone.
+- “Sets” above the tweaks and “Ready-made sets” on “Home” hold tweaks for a gaming PC, a laptop, a slow PC or privacy, and the author's own GeHi set. “What will change” shows only the tweaks that are not on yet, and you can apply them right there. “All tweaks” shows the whole set. Tweaks marked “Careful”, those that cannot be undone and those that do not suit this PC start unticked; “Tick careful ones too” ticks the first two kinds after a warning. “Only tick them” lets you apply later: a new set replaces the previous one but keeps what you ticked yourself.
 - “Select group” ticks a whole group, and Shift+click ticks everything between two cards. Both leave out the same items as “Select all”.
 - “Select all” ticks everything in the section except items marked “Careful” and those that cannot be undone.
 - Labels on a card say in advance: “Restart”, “Cannot be undone”, “Partly undoable”, “New”.
@@ -136,7 +138,7 @@ Mouse buttons 4 and 5, or Alt+← and Alt+→, move back and forward between sec
 - “For your PC” in the panel on the right and in “What will change” is about this very computer. For example, not to turn Game Bar off on a Ryzen with two chiplets and 3D V-Cache, or remote desktop while you are connected through it. “Select all” skips such items.
 - Temp cleanup does not touch files created or changed within the last day.
 - If another account gave the administrator rights, ApexTune warns you: appearance, privacy and startup settings would apply to that profile, not yours.
-- If some settings were reset by a Windows update, ApexTune shows them at startup and offers to restore them.
+- If a Windows update reset some settings, “Reset” with their number appears at the top of the window. “Bring all back” applies only them again, with the same options as before.
 - If apps you removed with ApexTune are installed again, for example after a Windows update, “Home” tells you and offers to remove them.
 
 </details>
@@ -177,7 +179,9 @@ The “Before / after” tile on “Home” compares the Windows start time, use
 <details>
 <summary><b>Moving settings between PCs</b></summary>
 
-Import a settings backup in “Settings” or load a profile in any tweak section. A window opens first: what will be added, what may stop working, what is already applied and what the file does not have. Turning off what is not in the file is a separate tick, off by default.
+In “Settings”, under “Backups”, choose a backup or import one from another PC. “Apply” turns its tweaks on right away, after a short summary. “See the tweaks” opens them tab by tab: each tab shows how many tweaks the backup has there and how many would change, and colors show what will change, what is already on, what your Windows does not support and what you have but the backup does not. A profile loaded in any tweak section opens in the same window.
+
+Turning off what is not in the file is done tweak by tweak and is off by default.
 
 </details>
 
